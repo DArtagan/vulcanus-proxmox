@@ -1,0 +1,38 @@
+# A mount of //192.168.0.105/media/video that uid 1000 can write through.
+#
+# reelbarrow runs as uid 1000 and files from import/ into movies/ by rename.
+# The CIFS client checks permissions itself against the owner and mode it
+# reports, which on video-pv are root:root 0755, so uid 1000 is refused before
+# the server is asked. uid= and gid= change only what the client reports;
+# writes reach the server as the smb-credentials identity, and Samba's
+# [media] forces them to nobody, as it does ARM's.
+#
+# volumeHandle must be unique per PersistentVolume for the SMB CSI driver: two
+# PVs sharing a handle are treated as the same volume and the second's
+# mountOptions are silently dropped.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: video-reelbarrow-pv
+spec:
+  accessModes:
+    - ReadWriteMany
+  capacity:
+    storage: 5Ti
+  persistentVolumeReclaimPolicy: Retain
+  csi:
+    driver: smb.csi.k8s.io
+    readOnly: false
+    volumeHandle: video-reelbarrow-pv
+    volumeAttributes:
+      source: "//192.168.0.105/media/video"
+    nodeStageSecretRef:
+      name: smb-credentials
+      namespace: infrastructure
+  mountOptions:
+    - rw
+    - uid=1000
+    - gid=1000
+    - file_mode=0664
+    - dir_mode=0775
+  volumeMode: Filesystem

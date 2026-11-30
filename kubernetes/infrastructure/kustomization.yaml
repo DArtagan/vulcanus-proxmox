@@ -38,3 +38,4 @@ resources:
   - victoria-logs.yaml
   - video-arm-pv.yaml
   - video-pv.yaml
+  - video-reelbarrow-pv.yaml
