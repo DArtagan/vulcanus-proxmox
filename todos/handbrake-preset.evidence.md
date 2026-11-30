@@ -223,6 +223,14 @@ down to 384 by HandBrake's bitrate table (… 320, 384, 448, 512 …). HandBrake
 feeds libopus float samples; the lossless streams decode as 24-bit
 (`bits_per_raw_sample` 24 on *Dredd*'s DTS-HD MA and *A New Era*'s TrueHD).
 
+The JSON scan carries no stream ids, but the same run's log (stderr) does: per
+title, `bd: scanning title N` then one `bd: audio id=0x…, lang=…` line per
+entry of HandBrake's audio list, in the list's order (`libhb/bd.c`). A track
+HandBrake later drops is logged as `scan: removing audio 0x…` by its full id
+(`libhb/scan.c`). On *Dredd*, *A New Era* and *The Batman* (`-t 0 --scan
+--min-duration 420`, 12 titles), every title's log entries matched its JSON
+`AudioList` one for one, and none was removed.
+
 Naming the source tracks on the command line (`--audio 2,3,4 --aencoder opus
 --mixdown 7point1`, the rest from the preset) skips the preset's selection: on
 *Dredd* it gives the lossless stream as Opus 7.1 384 kb/s, default, then the
@@ -235,6 +243,54 @@ where the stream carries them, DTS's and TrueHD's not; without
 `AudioNormalizeMixLevel` it is not scaled against clipping. Plex's transcoder,
 for the music it converted in the logs, ran `aresample` with
 `rematrix_maxval=0dB`, a normalised downmix.
+
+## 2026-11-30: the raw copies' scans
+
+Every raw copy under `raw/` with a `BDMV/` or a DVD image, 79, scanned as ARM
+scans (`HandBrakeCLI --json -i <raw> -t 0 --scan --min-duration 420`) in ARM's
+pod while it was idle; JSON and log kept per copy in ARM's `/tmp/hbscan`, and
+checked with `captures/audio-test/check-scans.py`.
+
+- **The log and the JSON agree on every Blu-ray title scanned**, 2,146 in 76
+  copies: the log's `bd: audio id=` lines for a title are its JSON
+  `AudioList`, one for one, in order, codec and language. The log names E-AC3,
+  DTS Express and LPCM *Unknown FFmpeg* or *BD LPCM* before decoding; only the
+  count and order are compared for those.
+- **1,837 linked pairs**, every lossless track (`Codec` DTS-HD `0x40000` or
+  TrueHD `0x2000000`) directly after a core sharing its id's low 16 bits, in
+  its language. No other track shares an id's low bits with another.
+- **Two titles whose lossless track reads as lossy:** *Now You See Me*'s title
+  1 and *X-Men: First Class*'s title 187, DTS-HD as *"DTS-HD DTS, 5.1 ch,
+  1536 kbps"* (HandBrake issue #5948 is the same on *Alien*'s UHD). They are
+  still `Codec` DTS-HD after a linked core, so the rule is the codec and the
+  id, not the bitrate of 1 the other lossless tracks report.
+- **No `scan: removing audio` in any log**, the one case that would put the log
+  and the JSON out of step.
+- **Ten copies are missing stream files** their clip info lists, and HandBrake
+  logs *error opening file BDMV/STREAM/<clip>.m2ts* for those it reads; three
+  more (*Downton Abbey* S6 D1 `_179416168414`, *Dune*, *The Polar Express*)
+  give no titles at all. Clips without a stream, of the clips listed:
+  `Downton Abbey_179416168414` 21 of 31, `The-Polar-Express` 21 of 27,
+  `Scott Vs World R_170830686107` 129 of 157, `X-Men Days Of Future Past` 81 of
+  112, `Despicable Me` 8 of 887, `Alien3 Ww` 7 of 116, `X-Men - Days Of Future
+  Past` 6 of 537, `Mummy 3Tode` 5 of 62, `Edge Of Tomorrow` 2 of 49, `Now You
+  See Me` 2 of 111, `Aliens Ww` 1 of 119, `Downton Abbey_179416290776` 1 of
+  31, `Dune` 1 of 16. Of these, only the two Downton S6 D1 copies have
+  manifests (jobs 101 and 102), both `failed` with checks `not_run`; the rest
+  are 2024's, before the record.
+
+The patched command, run in ARM's pod against the raw copies with the
+one-entry preset (`captures/audio-test/e2e.txt`), 30 s from 600 s to `/tmp`:
+
+| title | `--audio` | out |
+|---|---|---|
+| *Dredd* 48 | 2,3,4 | Opus 7.1 384 from DTS-HD MA (default); Dolby Surround 192; Spanish 5.1 320 |
+| *A New Era* 57 | 2–6 | Opus 7.1 384 from TrueHD (default); two 5.1 dubs 320; two stereo 192 |
+| *Cabin in the Woods* 23 | 2,3 | Opus 7.1 384 from DTS-HD MA; DTS Express commentary 192 |
+| *Pinky and the Brain* DVD title 1 | 1,2 | 5.1 320; Dolby Surround 192 |
+
+*Now You See Me*'s title 1 gave the right command and failed to encode on its
+missing `00824.m2ts`.
 
 ## Sources read
 
