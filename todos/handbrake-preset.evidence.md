@@ -191,11 +191,22 @@ web search, 2026-11-29). A core and its lossless stream share a PID: the scan's
 ids are `0x711100`/`0x1100` on *Dredd* and `0x761100`/`0x721100` on *A New
 Era*, equal in the low 16 bits.
 
-Before `3215c7ee9` the `all` path substituted the lossless stream for the core
-too, and `source_audio_track_used` then skipped the lossless stream when its own
-turn came, so a pair gave one output from the lossless stream. Neither the
-commit nor HandBrake 1.8.0's NEWS names the case it fixed, and no issue or pull
-request links to it.
+Linked tracks came in pull request #4384, *Improve Presets audio track
+selection logic* (opened 2022-05-28, merged 2024-04-17, so first in 1.8.0).
+Its author's reason: *"if you use 'First Track Matching Selected Language', it
+currently selects the AC3 or DTS track … This PR allows it to know that TrueHD
+is also the 'first' track and selects it … This way, the user gets the best
+audio when doing auto-passthru or when transcoding."* `3215c7ee9` was pushed to
+`master` 31 minutes after the merge, with no pull request or issue. Within the
+PR's own code the `all` path substituted the lossless stream for the core as
+`first` does, and `source_audio_track_used` then skipped the lossless stream on
+its own turn, so a pair gave one output, from the lossless stream; what the
+follow-up fixed is not recorded. HandBrake 1.7.3 had no linking (`bd.c` added
+the core and the full stream as plain tracks, `preset.c` has no `linked`), so
+`all` has kept both, core first, in every release. In 1.11.2
+`AudioTrackSelectionBehavior` is `none`, `first` or `all`
+(`hb_preset_job_add_audio`), and the CLI's `--first-audio` and `--all-audio` set
+the same; the substitution runs for `first` alone.
 
 Where pairs come from (`libhb/bd.c`, `stream.c`): a Blu-ray TrueHD stream is
 added as its AC3 core then the TrueHD, a DTS-HD MA or HRA stream as its DTS
