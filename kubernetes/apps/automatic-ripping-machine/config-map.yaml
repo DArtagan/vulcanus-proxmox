@@ -258,7 +258,10 @@ data:
     # track forced as well, and keeps MakeMKV's default on the first track, so
     # without it a full track plays over the whole film with subtitles off. It
     # can go once ARM's image has a HandBrake release with its PR #8187.
-    HB_ARGS_DVD: "--preset-import-file /etc/arm/config/vulcanus-handbrake-preset.json --subtitle-default=none"
+    # --quality 24: a DVD is enlarged several times to fill a screen, and
+    # shows the preset's CRF 26 for Blu-ray as smeared detail and quality that
+    # pumps from frame to frame. HandBrakeCLI applies it over the preset.
+    HB_ARGS_DVD: "--preset-import-file /etc/arm/config/vulcanus-handbrake-preset.json --subtitle-default=none --quality 24"
 
     # Additional Handbrake arguments for Bluray Discs.
     # --subtitle-default=none: as for DVDs.
@@ -1250,6 +1253,7 @@ data:
         "PresetList": [
             {
                 "AlignAVStart": false,
+                "AudioAutomaticNamingBehavior": "unnamed",
                 "AudioCopyMask": [
                     "copy:truehd",
                     "copy:dtshd"
@@ -1260,24 +1264,11 @@ data:
                 ],
                 "AudioList": [
                     {
-                        "AudioBitrate": 192,
+                        "AudioBitrate": -1,
                         "AudioCompressionLevel": -1.0,
                         "AudioDitherMethod": "auto",
                         "AudioEncoder": "opus",
-                        "AudioMixdown": "stereo",
-                        "AudioNormalizeMixLevel": false,
-                        "AudioSamplerate": "auto",
-                        "AudioTrackDRCSlider": 0.0,
-                        "AudioTrackGainSlider": -3.0,
-                        "AudioTrackQuality": 1.0,
-                        "AudioTrackQualityEnable": false
-                    },
-                    {
-                        "AudioBitrate": 320,
-                        "AudioCompressionLevel": -1.0,
-                        "AudioDitherMethod": "auto",
-                        "AudioEncoder": "opus",
-                        "AudioMixdown": "5point1",
+                        "AudioMixdown": "7point1",
                         "AudioNormalizeMixLevel": false,
                         "AudioSamplerate": "auto",
                         "AudioTrackDRCSlider": 0.0,
@@ -1287,6 +1278,7 @@ data:
                     }
                 ],
                 "AudioSecondaryEncoderMode": true,
+                "AudioTrackNamePassthru": true,
                 "AudioTrackSelectionBehavior": "all",
                 "ChapterMarkers": true,
                 "ChildrenArray": [],
@@ -1295,12 +1287,12 @@ data:
                 "Folder": false,
                 "FolderOpen": false,
                 "InlineParameterSets": false,
-                "MetadataPassthrough": true,
+                "MetadataPassthru": true,
                 "Mp4iPodCompatible": false,
                 "Optimize": false,
                 "PictureAllowUpscaling": false,
                 "PictureAutoCrop": true,
-                "PictureBottomCrop": 22,
+                "PictureBottomCrop": 0,
                 "PictureChromaSmoothCustom": "",
                 "PictureChromaSmoothPreset": "off",
                 "PictureChromaSmoothTune": "none",
@@ -1344,12 +1336,13 @@ data:
                 "PictureSharpenFilter": "off",
                 "PictureSharpenPreset": "",
                 "PictureSharpenTune": "",
-                "PictureTopCrop": 22,
+                "PictureTopCrop": 0,
                 "PictureUseMaximumSize": true,
                 "PictureWidth": 7680,
-                "PresetDescription": "AV1 10-bit video (SVT-AV1 preset 4, CRF 30), same resolution and fps as source, Opus stereo and 5.1 audio, TrueHD and DTS-HD MA passthrough, mkv container, all subtitles",
+                "PresetDescription": "AV1 10-bit video (SVT-AV1 preset 4, CRF 30), same resolution and fps as source, every audio track as Opus in its own layout up to 7.1, mkv container, all subtitles",
                 "PresetDisabled": false,
                 "PresetName": "vulcanus-handbrake-preset",
+                "ReviewedWithHandBrake": "1.11.2",
                 "SubtitleAddCC": false,
                 "SubtitleAddForeignAudioSearch": true,
                 "SubtitleAddForeignAudioSubtitle": false,
@@ -1360,11 +1353,13 @@ data:
                     "eng",
                     "any"
                 ],
+                "SubtitleTrackNamePassthru": true,
                 "SubtitleTrackSelectionBehavior": "all",
                 "Type": 1,
                 "UsesPictureFilters": true,
                 "VideoAvgBitrate": 15000,
                 "VideoColorMatrixCodeOverride": 0,
+                "VideoColorRange": "limited",
                 "VideoEncoder": "svt_av1_10bit",
                 "VideoFramerate": "auto",
                 "VideoFramerateMode": "vfr",
@@ -1372,20 +1367,20 @@ data:
                 "VideoHWDecode": 0,
                 "VideoLevel": "auto",
                 "VideoMultiPass": false,
-                "VideoOptionExtra": "lp=3",
+                "VideoOptionExtra": "lp=3:enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s",
+                "VideoPasshtruHDRDynamicMetadata": "all",
                 "VideoPreset": "4",
                 "VideoProfile": "auto",
-                "VideoQSVDecode": false,
-                "VideoQualitySlider": 30.0,
+                "VideoQualitySlider": 26.0,
                 "VideoQualityType": 2,
                 "VideoScaler": "swscale",
-                "VideoTune": "",
+                "VideoTune": "psnr",
                 "VideoTurboMultiPass": false,
                 "x264Option": "",
                 "x264UseAdvancedOptions": false
             }
         ],
-        "VersionMajor": 53,
+        "VersionMajor": 72,
         "VersionMicro": 0,
         "VersionMinor": 0
     }

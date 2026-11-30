@@ -38,12 +38,13 @@ RAW_COPY_PY = "/usr/local/bin/arm-raw-copy.py"
 WHOLE_DISC_PY = "/usr/local/bin/arm-whole-disc.py"
 DUPLICATE_TITLES_PY = "/usr/local/bin/arm-duplicate-titles.py"
 TITLE_CHARSET_PY = "/usr/local/bin/arm-title-charset.py"
+AUDIO_TRACKS_PY = "/usr/local/bin/arm-audio-tracks.py"
 # The function the title-charset wrapper needs in utils.py to be appended.
 FIX_JOB_TITLE = "def fix_job_title(job):\n    return job.title\n"
 
 SECTOR = 2048
 PACKET = 192
-APPLIED = 11
+APPLIED = 13
 
 
 def load_script(name: str) -> str:
@@ -78,6 +79,8 @@ class Patcher:
         self.duplicate_titles.write_text(load_script("arm-duplicate-titles.py"))
         self.title_charset = self.root / "arm-title-charset.py"
         self.title_charset.write_text(load_script("arm-title-charset.py"))
+        self.audio_tracks = self.root / "arm-audio-tracks.py"
+        self.audio_tracks.write_text(load_script("arm-audio-tracks.py"))
         ns = patcher_namespace()
         self.edits = [
             (name, Path(path.replace(RIPPER, str(self.ripper))), old)
@@ -97,6 +100,7 @@ class Patcher:
             (WHOLE_DISC_PY, self.whole_disc),
             (DUPLICATE_TITLES_PY, self.duplicate_titles),
             (TITLE_CHARSET_PY, self.title_charset),
+            (AUDIO_TRACKS_PY, self.audio_tracks),
         ):
             if original not in script:
                 message = (

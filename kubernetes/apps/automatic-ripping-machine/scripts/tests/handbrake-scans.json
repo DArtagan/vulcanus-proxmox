@@ -1,0 +1,323 @@
+{
+  "dredd": {
+    "titles": [
+      {
+        "Index": 48,
+        "Type": 1,
+        "AudioList": [
+          {
+            "TrackNumber": 1,
+            "Description": "English (DTS, 5.1 ch, 1536 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 8192,
+            "CodecName": "dca",
+            "BitRate": 1536000,
+            "ChannelCount": 6
+          },
+          {
+            "TrackNumber": 2,
+            "Description": "English (DTS-HD MA, 7.1 ch)",
+            "LanguageCode": "eng",
+            "Codec": 262144,
+            "CodecName": "dca",
+            "BitRate": 1,
+            "ChannelCount": 8
+          },
+          {
+            "TrackNumber": 3,
+            "Description": "English (AC3, 2.0 ch, Dolby Surround, 224 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 224000,
+            "ChannelCount": 2
+          },
+          {
+            "TrackNumber": 4,
+            "Description": "español (AC3, 5.1 ch, 640 kbps)",
+            "LanguageCode": "spa",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 640000,
+            "ChannelCount": 6
+          }
+        ]
+      }
+    ],
+    "log": [
+      "bd: scanning title 48",
+      "bd: audio id=0x711100, lang=English (DTS), 3cc=eng",
+      "bd: audio id=0x1100, lang=English (DTS-HD MA), 3cc=eng",
+      "bd: audio id=0x1101, lang=English (AC3), 3cc=eng",
+      "bd: audio id=0x1102, lang=español (AC3), 3cc=spa",
+      "scan: audio 0x711100: dca, rate=48000Hz, bitrate=1536000 English (DTS, 5.1 ch, 1536 kbps)",
+      "scan: audio 0x1100: dca, rate=48000Hz, bitrate=1 English (DTS-HD MA, 7.1 ch)",
+      "scan: audio 0x1101: ac3, rate=48000Hz, bitrate=224000 English (AC3, 2.0 ch, Dolby Surround, 224 kbps)",
+      "scan: audio 0x1102: ac3, rate=48000Hz, bitrate=640000 español (AC3, 5.1 ch, 640 kbps)"
+    ]
+  },
+  "new-era": {
+    "titles": [
+      {
+        "Index": 57,
+        "Type": 1,
+        "AudioList": [
+          {
+            "TrackNumber": 1,
+            "Description": "English (AC3, 5.1 ch, 448 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 448000,
+            "ChannelCount": 6
+          },
+          {
+            "TrackNumber": 2,
+            "Description": "English (Dolby TrueHD + Dolby Atmos, 7.1 ch)",
+            "LanguageCode": "eng",
+            "Codec": 33554432,
+            "CodecName": "truehd",
+            "BitRate": 1,
+            "ChannelCount": 8
+          },
+          {
+            "TrackNumber": 3,
+            "Description": "español (AC3, 5.1 ch, 640 kbps)",
+            "LanguageCode": "spa",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 640000,
+            "ChannelCount": 6
+          },
+          {
+            "TrackNumber": 4,
+            "Description": "Francais (AC3, 5.1 ch, 640 kbps)",
+            "LanguageCode": "fra",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 640000,
+            "ChannelCount": 6
+          },
+          {
+            "TrackNumber": 5,
+            "Description": "English (AC3, 2.0 ch, 192 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 192000,
+            "ChannelCount": 2
+          },
+          {
+            "TrackNumber": 6,
+            "Description": "English (AC3, 2.0 ch, 192 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 192000,
+            "ChannelCount": 2
+          }
+        ]
+      }
+    ],
+    "log": [
+      "bd: scanning title 57",
+      "bd: audio id=0x761100, lang=English (AC3), 3cc=eng",
+      "bd: audio id=0x721100, lang=English (TrueHD), 3cc=eng",
+      "bd: audio id=0x1101, lang=español (AC3), 3cc=spa",
+      "bd: audio id=0x1102, lang=Francais (AC3), 3cc=fra",
+      "bd: audio id=0x1103, lang=English (AC3), 3cc=eng",
+      "bd: audio id=0x1104, lang=English (AC3), 3cc=eng",
+      "scan: audio 0x721100: truehd, rate=48000Hz, bitrate=1 English (Dolby TrueHD + Dolby Atmos, 7.1 ch)",
+      "scan: audio 0x761100: ac3, rate=48000Hz, bitrate=448000 English (AC3, 5.1 ch, 448 kbps)",
+      "scan: audio 0x1103: ac3, rate=48000Hz, bitrate=192000 English (AC3, 2.0 ch, 192 kbps)",
+      "scan: audio 0x1104: ac3, rate=48000Hz, bitrate=192000 English (AC3, 2.0 ch, 192 kbps)",
+      "scan: audio 0x1101: ac3, rate=48000Hz, bitrate=640000 español (AC3, 5.1 ch, 640 kbps)",
+      "scan: audio 0x1102: ac3, rate=48000Hz, bitrate=640000 Francais (AC3, 5.1 ch, 640 kbps)"
+    ]
+  },
+  "now-you-see-me": {
+    "titles": [
+      {
+        "Index": 1,
+        "Type": 1,
+        "AudioList": [
+          {
+            "TrackNumber": 1,
+            "Description": "English (DTS, 5.1 ch, 1536 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 8192,
+            "CodecName": "dca",
+            "BitRate": 1536000,
+            "ChannelCount": 6
+          },
+          {
+            "TrackNumber": 2,
+            "Description": "English (DTS-HD DTS, 5.1 ch, 1536 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 262144,
+            "CodecName": "dca",
+            "BitRate": 1536000,
+            "ChannelCount": 6
+          },
+          {
+            "TrackNumber": 3,
+            "Description": "English (AC3, 2.0 ch, Dolby Surround, 224 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 224000,
+            "ChannelCount": 2
+          },
+          {
+            "TrackNumber": 4,
+            "Description": "English (AC3, 2.0 ch, Dolby Surround, 224 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 224000,
+            "ChannelCount": 2
+          },
+          {
+            "TrackNumber": 5,
+            "Description": "español (AC3, 5.1 ch, 640 kbps)",
+            "LanguageCode": "spa",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 640000,
+            "ChannelCount": 6
+          }
+        ]
+      }
+    ],
+    "log": [
+      "bd: scanning title 1",
+      "bd: audio id=0x711100, lang=English (DTS), 3cc=eng",
+      "bd: audio id=0x1100, lang=English (DTS-HD MA), 3cc=eng",
+      "bd: audio id=0x1101, lang=English (AC3), 3cc=eng",
+      "bd: audio id=0x1102, lang=English (AC3), 3cc=eng",
+      "bd: audio id=0x1103, lang=español (AC3), 3cc=spa",
+      "scan: audio 0x711100: dca, rate=48000Hz, bitrate=1536000 English (DTS, 5.1 ch, 1536 kbps)",
+      "scan: audio 0x1100: dca, rate=48000Hz, bitrate=1536000 English (DTS-HD DTS, 5.1 ch, 1536 kbps)",
+      "scan: audio 0x1103: ac3, rate=48000Hz, bitrate=640000 español (AC3, 5.1 ch, 640 kbps)",
+      "scan: audio 0x1101: ac3, rate=48000Hz, bitrate=224000 English (AC3, 2.0 ch, Dolby Surround, 224 kbps)",
+      "scan: audio 0x1102: ac3, rate=48000Hz, bitrate=224000 English (AC3, 2.0 ch, Dolby Surround, 224 kbps)"
+    ]
+  },
+  "cabin": {
+    "titles": [
+      {
+        "Index": 23,
+        "Type": 1,
+        "AudioList": [
+          {
+            "TrackNumber": 1,
+            "Description": "English (DTS, 5.1 ch, 1536 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 8192,
+            "CodecName": "dca",
+            "BitRate": 1536000,
+            "ChannelCount": 6
+          },
+          {
+            "TrackNumber": 2,
+            "Description": "English (DTS-HD MA, 7.1 ch)",
+            "LanguageCode": "eng",
+            "Codec": 262144,
+            "CodecName": "dca",
+            "BitRate": 1,
+            "ChannelCount": 8
+          },
+          {
+            "TrackNumber": 3,
+            "Description": "English (DTS Express, Secondary, 2.0 ch, 123 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 262144,
+            "CodecName": "dca",
+            "BitRate": 123744,
+            "ChannelCount": 2
+          }
+        ]
+      }
+    ],
+    "log": [
+      "bd: scanning title 23",
+      "bd: audio id=0x711100, lang=English (DTS), 3cc=eng",
+      "bd: audio id=0x1100, lang=English (DTS-HD MA), 3cc=eng",
+      "bd: audio id=0x1a00, lang=English (Unknown FFmpeg), 3cc=eng",
+      "scan: audio 0x711100: dca, rate=48000Hz, bitrate=1536000 English (DTS, 5.1 ch, 1536 kbps)",
+      "scan: audio 0x1100: dca, rate=48000Hz, bitrate=1 English (DTS-HD MA, 7.1 ch)",
+      "scan: audio 0x1a00: dca, rate=48000Hz, bitrate=123744 English (DTS Express, Secondary, 2.0 ch, 123 kbps)"
+    ]
+  },
+  "cowboy-bebop": {
+    "titles": [
+      {
+        "Index": 1,
+        "Type": 1,
+        "AudioList": [
+          {
+            "TrackNumber": 1,
+            "Description": "日本語 (BD LPCM, 2.0 ch, 1536 kbps)",
+            "LanguageCode": "jpn",
+            "Codec": 131072,
+            "CodecName": "pcm_bluray",
+            "BitRate": 1536000,
+            "ChannelCount": 2
+          },
+          {
+            "TrackNumber": 2,
+            "Description": "English (BD LPCM, 2.0 ch, 1536 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 131072,
+            "CodecName": "pcm_bluray",
+            "BitRate": 1536000,
+            "ChannelCount": 2
+          }
+        ]
+      }
+    ],
+    "log": [
+      "bd: scanning title 1",
+      "bd: audio id=0x1100, lang=日本語 (BD LPCM), 3cc=jpn",
+      "bd: audio id=0x1101, lang=English (BD LPCM), 3cc=eng",
+      "scan: audio 0x1100: pcm_bluray, rate=48000Hz, bitrate=1536000 日本語 (BD LPCM, 2.0 ch, 1536 kbps)",
+      "scan: audio 0x1101: pcm_bluray, rate=48000Hz, bitrate=1536000 English (BD LPCM, 2.0 ch, 1536 kbps)"
+    ]
+  },
+  "pinky-dvd": {
+    "titles": [
+      {
+        "Index": 1,
+        "Type": 0,
+        "AudioList": [
+          {
+            "TrackNumber": 1,
+            "Description": "English (AC3, 5.1 ch, 448 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 448000,
+            "ChannelCount": 6
+          },
+          {
+            "TrackNumber": 2,
+            "Description": "English (AC3, 2.0 ch, Dolby Surround, 192 kbps)",
+            "LanguageCode": "eng",
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "BitRate": 192000,
+            "ChannelCount": 2
+          }
+        ]
+      }
+    ],
+    "log": [
+      "scan: checking audio 1",
+      "scan: id=0x80bd, lang=English (AC3), 3cc=eng ext=0",
+      "scan: checking audio 2",
+      "scan: id=0x81bd, lang=English (AC3), 3cc=eng ext=0",
+      "scan: audio 0x80bd: ac3, rate=48000Hz, bitrate=448000 English (AC3, 5.1 ch, 448 kbps)",
+      "scan: audio 0x81bd: ac3, rate=48000Hz, bitrate=192000 English (AC3, 2.0 ch, Dolby Surround, 192 kbps)"
+    ]
+  }
+}

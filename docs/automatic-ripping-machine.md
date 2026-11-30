@@ -381,13 +381,19 @@ Once ARM detects a disc and identifies it (via the manual identification gate or
 The disc stays in the drive, locked, until the whole job is complete, transcode
 included, and is ejected once at the end. An open tray is therefore the signal
 that a disc is finished. That, HandBrake encoding each title once and skipping
-the titles others already play, a movie's main feature keeping its `title_N`
-name, the whole DVD as its raw copy, and job titles reduced to ASCII, which
+the titles others already play, each title's audio tracks named to HandBrake
+([handbrake-preset.md](handbrake-preset.md), *Audio tracks named per title*),
+a movie's main feature keeping its `title_N` name, the whole DVD as its raw
+copy, and job titles reduced to ASCII, which
 the fileserver's Samba writes whatever its charset ([`todos/smb-charset-utf8.md`](../todos/smb-charset-utf8.md)),
 come from edits to ARM's own source. `scripts/arm-source-patches.py` applies them at
 container start. Each edit is skipped, and logged as `source-patches: cannot
 apply` in `arm.log`, if an ARM update moves the text it replaces. After an image
-bump, check that log for ten `applied` lines.
+bump, check that log for thirteen `applied` lines. An image whose HandBrake
+isn't the one the preset was last reviewed against says so at start, in
+`arm.log` and by Pushover; the review is
+[handbrake-preset.md](handbrake-preset.md)'s *When ARM's image brings a new
+HandBrake*.
 
 ARM's scripts are mounted with `subPath`, which Kubernetes never updates in
 place, from a ConfigMap generated out of `scripts/` with a hash of their
@@ -449,17 +455,11 @@ The same check applies by hand to a backup older than the record.
 
 HandBrake transcodes from the raw copy every title longer than `MINLENGTH` (420 seconds / 7 minutes) into standalone MKV files in `COMPLETED_PATH` (`/root/video/completed/<type>/<Title (Year)>/`).
 
-Key encoding settings (defined in the `vulcanus-handbrake-preset` custom preset):
-
-| Setting | Value | Notes |
-|---|---|---|
-| Video codec | SVT-AV1 10-bit | Royalty-free, ~30-50% smaller than H.264 at equivalent quality |
-| Quality | CRF 30 (constant quality) | Perceptually equivalent to x264 CRF 20 |
-| Encoder preset | 4 (SVT-AV1 scale: 0=slowest, 13=fastest) | Quality-focused; expect several hours per film |
-| Audio | Opus stereo 192 kbps + Opus 5.1 320 kbps | Lossless TrueHD and DTS-HD MA are re-encoded too; the raw copy keeps the originals |
-| Subtitles | All tracks (English + any) | Soft subs, not burned in |
-| Container | MKV | With chapter markers and metadata passthrough |
-| Deinterlace | Decomb (default) | Important for interlaced DVD content |
+Every transcode uses the custom preset `vulcanus-handbrake-preset`: SVT-AV1
+10-bit at preset 4 with HandBrake's own AV1 tuning, CRF 24 for DVDs and 26 for
+Blu-rays, every audio track as Opus, every subtitle track, in MKV.
+[handbrake-preset.md](handbrake-preset.md) explains each of its settings, the
+accepted practice for each, and where it departs.
 
 `MAX_CONCURRENT_TRANSCODES: 1` limits to one transcode at a time — AV1 at preset 4 saturates whatever it is given, and this runs on `piraeus-worker-1`, the smaller of the two workers, alongside everything else scheduled there.
 
