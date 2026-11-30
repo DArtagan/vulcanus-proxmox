@@ -182,6 +182,42 @@ is the default; the current preset makes its stereo downmix the default. A
 stereo DVD (job 34) comes out as one stereo track at 96 kb/s. For comparison,
 *Downton Abbey*'s AV1 video is about 6 MB/min.
 
+Upstream: HandBrake commit `3215c7ee9` (2024-04-17, first in 1.8.0), *"Fix
+audio selection when behavior is 'All' tracks: Do not follow linked audio
+tracks as that will result in the same track being selected multiple times"*,
+added the `behavior != 2` condition; `master` still has it. No issue about the
+core being kept beside its lossless stream was found (GitHub issue search and
+web search, 2026-11-29). A core and its lossless stream share a PID: the scan's
+ids are `0x711100`/`0x1100` on *Dredd* and `0x761100`/`0x721100` on *A New
+Era*, equal in the low 16 bits.
+
+Before `3215c7ee9` the `all` path substituted the lossless stream for the core
+too, and `source_audio_track_used` then skipped the lossless stream when its own
+turn came, so a pair gave one output from the lossless stream. Neither the
+commit nor HandBrake 1.8.0's NEWS names the case it fixed, and no issue or pull
+request links to it.
+
+Where pairs come from (`libhb/bd.c`, `stream.c`): a Blu-ray TrueHD stream is
+added as its AC3 core then the TrueHD, a DTS-HD MA or HRA stream as its DTS
+core then the full stream, the core always immediately before; a transport
+stream links tracks sharing a PID; MKV and MP4 link declared fallback tracks.
+DVDs have none. DTS, AC3, E-AC3, LPCM and DTS Express (no core) are single
+tracks.
+
+Opus defaults (`hb_audio_bitrate_get_default`, from HandBrake's Opus support
+in `fb78eca4a`, 2016): 96 kb/s per coupled (stereo) stream plus 64 per mono
+stream, FFmpeg's own `libopusenc` default (64 per stream plus 32 per coupled
+one). Mono 64, stereo 96, 5.1 320 (two pairs, centre, LFE), 7.1 416, rounded
+down to 384 by HandBrake's bitrate table (… 320, 384, 448, 512 …). HandBrake
+feeds libopus float samples; the lossless streams decode as 24-bit
+(`bits_per_raw_sample` 24 on *Dredd*'s DTS-HD MA and *A New Era*'s TrueHD).
+
+Naming the source tracks on the command line (`--audio 2,3,4 --aencoder opus
+--mixdown 7point1`, the rest from the preset) skips the preset's selection: on
+*Dredd* it gives the lossless stream as Opus 7.1 384 kb/s, default, then the
+Dolby Surround commentary at 96 and the Spanish 5.1 at 320, and no core. Every
+track is then titled *Stereo*, so names would be set too (`--aname`).
+
 HandBrake's downmix (`libhb/audio_resample.c`, `decavcodec.c`): centre and
 surrounds at −3 dB, LFE dropped, AC3 and E-AC3 sources' own mix levels used
 where the stream carries them, DTS's and TrueHD's not; without
