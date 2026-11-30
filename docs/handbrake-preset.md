@@ -18,7 +18,7 @@ CPUs 1–5 of `piraeus-worker-1`) is in
 |---|---|---|
 | Video codec | AV1, SVT-AV1 10-bit | royalty-free; 10-bit for smoother gradients even from 8-bit discs |
 | Encoder tuning | HandBrake 1.11.2's own AV1 tuning: tune `psnr`, variance boost, quantisation matrices, `ac-bias`, `tf-strength` 1, `qp-scale-compress-strength` 1, `sharpness` 1 | keeps texture, flat areas and dark scenes, and steadies quality from frame to frame (*Video encoder*) |
-| Quality | CRF 24 for DVDs, 26 for Blu-rays (constant quality) | a DVD is enlarged several times to fill a screen, so it gets the lower number |
+| Quality | CRF 24 for DVDs, 26 for Blu-rays (constant quality) | a lower CRF is higher quality and a larger file; a DVD is enlarged several times to fill a screen, so it gets the lower number |
 | Encoder preset | 4 (SVT-AV1's scale: 0 slowest, 13 fastest) | quality-focused; hours per film |
 | Frame rate | the source's, variable; decomb on combed frames only | detelecine and film grain synthesis off |
 | Audio | every track once, as Opus in its own layout up to 7.1: 96 kb/s mono, 192 stereo, 320 for 5.1, 384 for 7.1 | a Blu-ray's TrueHD or DTS-HD track is the source, not its lossy core; no stereo downmix; the first track is the default (*Audio*) |
