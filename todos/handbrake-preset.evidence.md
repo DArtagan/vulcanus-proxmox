@@ -292,6 +292,84 @@ one-entry preset (`captures/audio-test/e2e.txt`), 30 s from 600 s to `/tmp`:
 *Now You See Me*'s title 1 gave the right command and failed to encode on its
 missing `00824.m2ts`.
 
+## 2026-11-30: video test encodes
+
+Nine 60 s cuts, stream-copied from raw copies (`captures/video-test/src/`):
+*Field of Dreams* (film DVD), *Pale Rider* (grainy film DVD), *Shrek the
+Third* (animated DVD), *Sylvester and Tweety* (TV DVD), job 34 *Monte Carlo or
+Bust!* (hard-telecined DVD), *Meat Loaf: Three Bats Live* (interlaced concert
+DVD), *Downton Abbey* 2019 (clean Blu-ray), *The Batman* (dark Blu-ray), *Howl's
+Moving Castle* (animated Blu-ray). Each encoded with HandBrakeCLI 1.11.2 and
+SVT-AV1 4.1.0 (nixpkgs, as ARM's image) on this workstation, the branch's preset
+with one change at a time, audio off. Scored with libvmaf (FFmpeg 9.0.2, VMAF
+model 0.6.1) against the source cropped, deinterlaced (bwdif) and resampled to
+the output's frame rate as the encode was. `captures/video-test/run.py`; results
+in `matrix.jsonl`, `matrix2.jsonl`, `detelecine.jsonl`, `grain-tuned.jsonl`.
+
+MB an hour of video, then mean VMAF / 5th-percentile frame VMAF:
+
+| source | CRF 24 | 26 | 28 | **30 (now)** | 32 | HB tuning, CRF 30 | tuning 32 | tuning 34 |
+|---|---|---|---|---|---|---|---|---|
+| film DVD | 631 95.9/91.7 | 489 95.3/91.2 | 398 94.8/90.7 | **333 94.3/90.2** | 270 93.8/89.7 | 329 94.9/91.1 | 263 94.3/90.6 | 221 93.8/90.3 |
+| grainy DVD | 908 98.8/94.9 | 735 98.3/94.1 | 613 97.8/93.1 | **521 97.3/92.3** | 427 96.5/91.5 | 592 97.5/92.8 | 483 96.8/91.8 | 409 96.0/90.8 |
+| animated DVD | 367 95.0/93.1 | 317 94.5/92.3 | 282 94.0/91.6 | **254 93.5/91.0** | 222 92.8/89.9 | 268 94.6/92.5 | 238 94.0/91.7 | 215 93.5/90.8 |
+| TV DVD | 514 96.4/93.5 | 405 95.9/92.8 | 338 95.6/92.2 | **292 95.2/91.6** | 246 94.8/90.9 | 428 95.8/93.0 | 357 95.4/92.2 | 304 95.1/91.6 |
+| telecined DVD | 1321 95.2/89.6 | 1053 94.7/88.9 | 866 94.2/88.1 | **726 93.8/87.4** | 577 93.1/86.4 | 752 93.9/87.8 | 592 93.3/86.8 | 486 92.7/86.0 |
+| concert DVD | 691 94.5/89.6 | 566 94.0/89.2 | 480 93.6/88.8 | **416 93.1/88.3** | 347 92.5/87.6 | 526 93.8/89.0 | 451 93.3/88.5 | 396 92.8/88.1 |
+| clean BD | 233 96.9/95.0 | 204 96.6/94.8 | 183 96.4/94.3 | **167 96.1/93.9** | 147 95.7/93.3 | 236 97.0/95.1 | 215 96.8/94.9 | 200 96.6/94.5 |
+| dark BD | 169 91.2/86.6 | 146 90.8/86.2 | 129 90.5/85.7 | **118 90.2/85.2** | 103 89.8/84.7 | 214 91.3/86.5 | 197 91.1/86.3 | 184 90.9/86.0 |
+| animated BD | 715 93.6/89.3 | 606 93.2/88.8 | 534 93.0/88.3 | **479 92.7/87.8** | 414 92.3/87.2 | 590 93.7/89.9 | 520 93.5/89.6 | 469 93.2/89.3 |
+
+"HB tuning" is HandBrake 1.11.2's built-in AV1 presets' tune `psnr` and
+`enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s`,
+with `lp=3`. The same options under tune `vq` made files 25–190% larger than
+under `psnr` for about the same score, and are not a candidate. At equal mean
+VMAF, read off each source's two size/score curves, the tuning's files are
+smaller on the animated Blu-ray (−23%), the film DVD (−20%) and the animated
+DVD (−17%), about the same on the telecined, concert and clean Blu-ray sources
+(−2 to +1%), and larger on the grainy DVD (+7%), the TV DVD (+12%) and the dark
+Blu-ray (+20%). Under it, no 2 s stretch of the four sources compared frame by
+frame scored more than 0.4 below the current preset's.
+
+VMAF 0.6.1 is trained for 1080p viewing at three picture heights; its
+scores for upscaled DVD resolution, and for grain, are a guide rather than a
+verdict, and synthesised grain scores low by construction, as it is not the
+source's grain.
+
+Film grain, at CRF 30: `film-grain=8` with `film-grain-denoise=0` (SVT-AV1
+4.1's default, which adds grain on top of the source and removes none) changed
+no source's size by more than 2%. With `film-grain-denoise=1`:
+
+| source | none | grain 4 + denoise | grain 8 + denoise |
+|---|---|---|---|
+| grainy DVD | 521 97.3 | 523 97.2 | 511 97.1 |
+| film DVD | 333 94.3 | 335 94.2 | 328 94.0 |
+| animated DVD | 254 93.5 | 252 93.2 | 239 92.6 |
+| animated BD | 479 92.7 | 470 92.6 | 425 92.6 |
+| dark BD | 118 90.2 | 121 89.7 | 122 89.1 |
+
+The grainy DVD saved 2%. Single encodes of the clean Blu-ray cut on five CPUs
+here: 65.8 fps now, 47.6 fps with HandBrake's tuning (−28%), 17.0 fps with
+grain 8 and denoise (−74%).
+
+Detelecine, from HandBrake's logs and FFmpeg's `idet` and `mpdecimate` over the
+outputs:
+
+| source | now | `--detelecine` |
+|---|---|---|
+| telecined DVD (job 34) | 29.97 fps, 1,816 frames, 726 MB/h | 29.97 fps (VFR), 1,485 frames, 557 MB/h; `idet` finds 158 of them still interlaced against 23 now |
+| concert DVD | 29.97 fps, 1,814 frames, 108 near-duplicates | 1,446 frames, one in five dropped from true 60-field video |
+| TV and film DVDs | unchanged frames | unchanged: soft telecine is undone without it |
+
+Detelecine's VMAF is not comparable (34–61), as its frames no longer line up
+with the reference's.
+
+Re-exported from HandBrake 1.11.2 (`--preset-export`), the preset is format 72
+with the keys import adds written down, and `MetadataPassthrough` and
+`VideoQSVDecode` gone. The job HandBrake builds from it, with the unused manual
+crop values set to 0, is identical, key for key, to the one built from the
+format-53 file.
+
 ## Sources read
 
 - SVT-AV1 v4.1.0 `Docs/Parameters.md`, `Docs/CommonQuestions.md`,
