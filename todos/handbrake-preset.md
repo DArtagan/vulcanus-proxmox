@@ -110,6 +110,19 @@ says why for each).
   - **Preset 4 stays.** Encoding is SVT-AV1 preset 4, *HQ*'s. HandBrake's
     tuning makes a Blu-ray about a quarter slower to encode, a DVD a fifth;
     the lower CRFs add nothing to that.
+- **Community recommendations beyond HandBrake's tuning** (2026-11-30), each
+  measured on top of the decided settings (*video test encodes* in the
+  evidence):
+  - **No luminance QP bias.** Its gain was what a lower CRF gives at the same
+    size, dark frames included.
+  - **No tiles.** Will: *"tile-columns: let's leave out."* They made software
+    decoding 22% faster on four cores and no faster on one or two, and no
+    client here decodes AV1 in software.
+  - **`qm-min` left at SVT-AV1's 8.** At 4, files were 0.4–7.1% smaller at
+    the same VMAF, with encoding and decoding unchanged; the cost, if any, is
+    in fine texture, which VMAF doesn't see. Will: *"Let's leave it out for
+    now."* Worth a look at frames from the grainy DVD and the animated Blu-ray
+    before taking it up.
 
 ## Open questions
 

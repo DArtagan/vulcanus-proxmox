@@ -420,6 +420,16 @@ cut with dav1d (FFmpeg 9.0.2) on four cores took 1.46 s against 1.87 s
 without (−22%, three runs each within 2%), and on one or two threads the same
 within 3%.
 
+`qm-min`, from SVT-AV1 4.1.0's source: with `enable-qm`, each frame's
+quantisation matrix level is `first + qindex * (last + 1 - first) / 256`
+(`aom_get_qmlevel`, `Source/Lib/Codec/md_config_process.c`), level 15 flat, and
+CRF *n* is qindex 4*n* (`quantizer_to_qindex`, `md_process.c`). At CRF 24 and 26
+(qindex 96 and 104) the main frames get level 11 with `qm-min` 8, level 8 with
+4; the most compressed frames 13 and 11–12. SVT-AV1's tunes *IQ* and *MS-SSIM*
+set `qm-min` 4 themselves (`enc_handle.c`). On the clean Blu-ray cut, five
+CPUs: encoding 49.6 and 50.0 fps at 8, 49.6 and 49.5 at 4; decoding with dav1d
+on one thread 2,145/2,133/2,116 ms against 2,144/2,138/2,122 ms.
+
 Re-exported from HandBrake 1.11.2 (`--preset-export`), the preset is format 72
 with the keys import adds written down, and `MetadataPassthrough` and
 `VideoQSVDecode` gone. The job HandBrake builds from it, with the unused manual
