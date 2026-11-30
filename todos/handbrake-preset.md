@@ -22,30 +22,8 @@ change can be applied to titles already transcoded.
 
 ## Proposed changes, most effect first
 
-**1. Audio: stop it outweighing the picture.** Audio is 57% of *Downton
-Abbey*'s transcode and 70% of *Shrek the Third*'s, against 35% and 29% for
-video. Four separate faults add up (*Audio* in the doc):
-
-- A stereo source becomes two stereo tracks, the second at 320 kb/s (job 34:
-  178 MB and 299 MB of the same sound). HandBrake has no option to drop a
-  duplicate. The ways out are to accept it, or to keep one `AudioList` entry
-  and give up either the 5.1 or the separate stereo downmix.
-- Every secondary track (other languages, commentaries) is 192 kb/s stereo.
-  Xiph puts stereo Opus at transparent by 128 kb/s, and a commentary needs far
-  less.
-- Every language is kept (`AudioLanguageList` `any`). Keeping English and the
-  original language would drop most dubs.
-- The −3 dB gain, there to keep a downmix from clipping, also quietens stereo
-  sources and every secondary track.
-
-A preset can't vary bitrate by track, beyond first and secondary. The
-choices for Will:
-
-- the main track's outputs: 5.1 and a stereo downmix as now, or 5.1 only
-  (players and Plex downmix), or a lower stereo bitrate;
-- secondary tracks: their bitrate, and which languages to keep;
-- the gain: 0 dB with `AudioNormalizeMixLevel` on for downmixes, or −3 dB
-  kept.
+**1. Audio** is decided and in the branch (*Decided*). What is left of it is
+confirming it on a disc ripped after deploying (*Done when*).
 
 **2. Video: HandBrake's own SVT-AV1 tuning.** HandBrake 1.11.2's built-in AV1
 presets add
@@ -78,8 +56,6 @@ copy, and on an interlaced TV disc, before choosing.
 
 **6. The preset file itself.**
 
-- Fix `PresetDescription`, which claims TrueHD and DTS-HD MA passthrough that
-  doesn't happen.
 - Re-export the preset from HandBrake 1.11.2 so the file says what runs: it
   comes out as format version 72 with tune `vq` and the other keys import adds
   written down, and without `MetadataPassthrough` and `VideoQSVDecode`
@@ -101,14 +77,43 @@ for each).
   that averages 7% busy, so nothing in the preset is tuned for it. If the
   Capsule II stutters, the remedies are on Plex's side (a CPU request for its
   pod, or Optimized Versions), not the library's codec.
+- **Audio** (2026-11-29 and 30), as `docs/handbrake-preset.md`'s *Audio* now
+  describes it, in the branch:
+  - **No stereo downmix.** Will: *"That seems to put the nail in the stereo
+    downmix's coffin. I agree with your assessment - let's stop doing it."*
+    Players and Plex downmix as well as HandBrake does, and every client seen
+    here can.
+  - **Every track kept, dubs and commentaries included.** Will: *"we cannot
+    drop dubs and commentaries."* So selection stays `all`, which with
+    HandBrake 1.11 keeps a Blu-ray lossless track's lossy core as a track of
+    its own, first.
+  - **Opus, not lossless.** Will: *"Opus 7.1 over a lossless copy is
+    acceptable."* Each track in its own layout up to 7.1; the raw copy keeps the
+    originals.
+  - **The cores are dropped by an edit to ARM**, not by a patched HandBrake.
+    Will: *"I don't know how quickly this will be handled - therefore let's
+    pursue option A for this project: the ARM patch."* A HandBrake fix is
+    drafted for upstream (below), and the edit's core-dropping can go once
+    ARM's image ships one.
+  - **Bitrates: 64 mono, 192 stereo, 320 for 5.1, 384 for 7.1.** The family
+    are audiophiles with good speaker systems. Every stereo track gets 192.
+    Will: *"we can't know whether it's a director's commentary or a
+    high-quality language dub. And for a foreign film, that might make quite
+    the difference."* It adds 29 MB an hour per stereo track over 128.
 
 ## Open questions
 
 - **Whether an AV1 play on the Capsule II is smooth.** None has happened in the
   logs; the first one, watched in Plex's dashboard, confirms the cost measured.
-- **7.1 sources.** At least nine Blu-rays here have 7.1 TrueHD or DTS-HD MA,
-  which the 5.1 entry downmixes; no DVD does. Whether to keep 7.1 belongs to
-  item 1.
+- **The upstream report.** The issue and the change that fixes it, built and
+  tested on two discs, are drafted in this checkout's
+  `captures/upstream/handbrake-issue.md` for Will to post. Once a fixed HandBrake
+  is in ARM's image, the edit to ARM stops needing to drop cores, and keeps
+  only the bitrates.
+- **Ten raw copies are missing stream files** (*2026-11-30: the raw copies'
+  scans* in the evidence): ARM's checks would have failed them, but they
+  predate the checks or come from failed jobs, and whether to re-rip each is
+  not this spec's.
 
 ## How to test a change
 
@@ -130,5 +135,7 @@ is watched on. Then `kubectl cp` the clips off to watch them.
 ## Done when
 
 The changes Will chooses are in the ConfigMap, ARM has restarted, and a disc
-ripped after shows them in its transcode, measured with ffprobe on the share.
-`docs/handbrake-preset.md` is updated to match and this spec deleted.
+ripped after shows them in its transcode, measured with ffprobe on the share:
+for the audio, a Blu-ray with a TrueHD or DTS-HD track whose transcode's first
+track is that track's 7.1 or 5.1, no core beside it, and every stereo track at
+192 kb/s. `docs/handbrake-preset.md` is updated to match and this spec deleted.

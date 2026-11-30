@@ -55,6 +55,9 @@ ignore = [
 "test_*.py" = ["D1"]
 # Appended to one of ARM's modules, whose imports and functions they use as
 # their own globals.
+"kubernetes/apps/automatic-ripping-machine/scripts/arm-audio-tracks.py" = [
+  "F821",
+]
 "kubernetes/apps/automatic-ripping-machine/scripts/arm-duplicate-titles.py" = [
   "F821",
 ]

@@ -27,4 +27,5 @@ configMapGenerator:
       - scripts/arm-raw-copy.py
       - scripts/arm-whole-disc.py
       - scripts/arm-duplicate-titles.py
+      - scripts/arm-audio-tracks.py
       - scripts/armui.sh

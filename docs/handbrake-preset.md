@@ -193,51 +193,69 @@ nothing here wants.
 
 ## Audio
 
-Which source tracks are kept, and what each becomes.
+Every audio track on the disc is kept, each as one Opus track in its own
+layout, up to 7.1. Which tracks and at what bitrate are not the preset's alone:
+an edit to ARM names each title's tracks to HandBrake (*Audio tracks named per
+title*, below), and the preset is what a title falls back to when that can't
+be worked out.
 
 | setting | value | what it does |
 |---|---|---|
 | `AudioTrackSelectionBehavior` | `all` | every track whose language matches the list |
 | `AudioLanguageList` | `["any"]` | every language |
-| `AudioList` | two entries | each kept track's outputs: Opus **stereo** at 192 kb/s with −3 dB gain, then Opus **5.1** at 320 kb/s |
-| `AudioSecondaryEncoderMode` | `true` | tracks after the first get only the first entry, Opus stereo |
-| `AudioCopyMask` | `copy:truehd`, `copy:dtshd` | passthrough allowed for these, but only for an `AudioList` entry whose encoder is a passthrough (*auto passthru*); neither entry is, so nothing is passed through |
-| `AudioEncoderFallback` | `opus` | the encoder when a passthrough isn't possible; unused for the same reason |
-| per entry: `AudioMixdown` | `stereo`, `5point1` | the channel layout; HandBrake never upmixes, so a mixdown above the source's falls back to the source's |
-| per entry: `AudioTrackGainSlider` | −3 dB, 0 dB | gain applied to that output |
-| per entry: `AudioNormalizeMixLevel` | `false` | downmixes aren't scaled down to avoid clipping |
-| per entry: `AudioTrackDRCSlider` | `0` | no dynamic range compression |
-| per entry: `AudioSamplerate`, `AudioDitherMethod`, `AudioCompressionLevel`, `AudioTrackQuality`, `AudioTrackQualityEnable` | `auto`, `auto`, −1, 1 and 3, `false` | Opus always runs at 48 kHz; dither and compression level don't apply to it; bitrate, not quality, sets its size |
+| `AudioList` | one entry | each track becomes one Opus track |
+| `AudioSecondaryEncoderMode` | `true` | tracks after the first get only the first entry; with one entry, a no-op |
+| `AudioCopyMask`, `AudioEncoderFallback` | `copy:truehd` and `copy:dtshd`, `opus` | read only for a passthrough entry, and there is none |
+| entry: `AudioMixdown` | `7point1` | the most channels kept; HandBrake never upmixes, so each track keeps its own layout, a Dolby Surround stereo track its matrix |
+| entry: `AudioBitrate` | `-1` | HandBrake's default for the layout: 96 kb/s stereo, 320 for 5.1, 384 for 7.1 |
+| entry: `AudioTrackGainSlider` | 0 dB | nothing is downmixed, so there's nothing to keep from clipping |
+| entry: `AudioNormalizeMixLevel`, `AudioTrackDRCSlider` | `false`, `0` | no downmix scaling, no dynamic range compression |
+| entry: `AudioSamplerate`, `AudioDitherMethod`, `AudioCompressionLevel`, `AudioTrackQuality`, `AudioTrackQualityEnable` | `auto`, `auto`, −1, 3, `false` | Opus always runs at 48 kHz; dither and compression level don't apply to it; bitrate, not quality, sets its size |
 
 **Good practice:** Opus is the most efficient lossy codec for this, and Xiph
 puts it at *"pretty much transparent"* at 128 kb/s for stereo, with 128–256 for
-5.1 and 256–450 for 7.1 (Opus Recommended Settings, wiki.xiph.org). Keeping a
-stereo downmix beside 5.1 is common, for players and rooms without surround,
-and HandBrake's surround presets do it (AAC stereo plus the AC3 passed
-through). Re-encoding lossless TrueHD and DTS-HD MA is a deliberate trade
-here: the raw copy keeps the originals, and a lossless track alone can be
-larger than the whole transcode.
+5.1 and 256–450 for 7.1 (Opus Recommended Settings, wiki.xiph.org).
+Re-encoding lossless TrueHD and DTS-HD MA is a deliberate trade here: the raw
+copy keeps the originals, and a lossless track alone can be larger than the
+whole transcode.
 
-**Where this preset departs, as measured on ARM's transcodes:**
+**Where this preset departs:**
 
-- **Audio is most of each file.** The video stream is 35% of *Downton Abbey*'s
-  2.1 GB and audio 57%, seven Opus tracks; Shrek the Third's audio is 70%.
-  Every secondary track (other languages, commentaries) gets the 192 kb/s
-  stereo entry, the same as the main one.
-- **A stereo source becomes two stereo tracks.** The 5.1 entry can't upmix,
-  so it falls back to stereo at 320 kb/s, beside the 192 kb/s stereo track:
-  job 34's one stereo track became 178 MB and 299 MB of the same sound.
-  HandBrake doesn't drop an output that duplicates another (`add_audio_for_lang`
-  in `libhb/preset.c`).
-- **Downmixes are named as their source.** With track names passed through, the
-  stereo downmix of a 5.1 track keeps its source's title, so Pale Rider's and
-  Shrek the Third's stereo tracks are titled *Surround 5.1*.
-- **The −3 dB gain applies to every stereo output**, including those of stereo
-  sources and every secondary track, where there is no downmix to protect from
-  clipping. Those tracks play 3 dB quieter than the disc.
-- **5.1 is the ceiling.** A 7.1 source is downmixed to 5.1.
-- **The preset's description is wrong:** `PresetDescription` says *"TrueHD and
-  DTS-HD MA passthrough"*; as above, nothing is passed through.
+- **No stereo downmix beside the surround track**, though HandBrake's surround
+  presets carry one. Every client here downmixes for itself, Plex's server
+  downmixes for any that can't play Opus, and a downmix made at encode time is
+  fixed forever and only as good as its source. A disc's own stereo mix is a
+  track of its own, and is kept.
+- **Bitrates above the layout's default.** The family listens on good speaker
+  systems, so stereo, which HandBrake gives 96 kb/s, gets 192. A preset gives
+  one automatic bitrate for every track, so the bitrates come from the edit to
+  ARM; on a title it leaves to the preset, stereo is 96.
+
+### Audio tracks named per title
+
+With every track selected, HandBrake keeps a Blu-ray lossless track's
+embedded lossy core as a track of its own, ahead of it: *Dredd*'s DTS-HD MA
+7.1 arrives as a 1.5 Mb/s DTS 5.1 track and then the full track, *A New Era*'s
+TrueHD and Atmos 7.1 as an AC3 5.1 track and then the full track, from one
+stream on the disc. The preset alone would make the film's first, default track
+from the lossy core. Selecting the first matching track instead swaps the core
+for its lossless track, but keeps one track a language and so loses
+commentaries and second mixes; *all* has never done the swap
+(HandBrake `3215c7ee9`, 1.8.0 onwards).
+
+So ARM's command for each title names its tracks (`--audio`), the cores left
+out, each with a bitrate by its layout (`--ab`) and a name (`--aname`): 64 kb/s
+mono, 192 stereo, 320 for 5.1, 384 for 7.1. Every stereo track gets 192: nothing
+on a disc tells a commentary from a film's original-language mix. A track's name
+is its layout, *Stereo*, *Surround 5.1* or *Surround 7.1*, which is also what
+the preset's automatic naming gives. The first track named is the default.
+
+A core is the track directly before a lossless one (DTS-HD or TrueHD), in its
+language, from the same disc stream: HandBrake gives the core an id whose low
+16 bits are the stream's. Its JSON scan has no ids, so they come from its log of
+the same scan, one line a track in the JSON's order. A title whose log and JSON
+disagree, or whose scan can't be read, is left to the preset, with a warning in
+the job log.
 
 ## Subtitles
 

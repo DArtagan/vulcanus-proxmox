@@ -46,6 +46,12 @@ APPENDS = [
         "/usr/local/bin/arm-title-charset.py",
         "\ndef fix_job_title(",
     ),
+    (
+        "audio-tracks-code",
+        f"{RIPPER}/handbrake.py",
+        "/usr/local/bin/arm-audio-tracks.py",
+        None,
+    ),
 ]
 
 EDITS = [
@@ -177,6 +183,20 @@ EDITS = [
             "        # _arm_source_patch keep-main-feature-name: the film is "
             "identified downstream\n"
             "        movie_file = os.path.join(movie_path, filename)\n"
+        ),
+    ),
+    (
+        # Each title's audio tracks are named to HandBrake, a Blu-ray's lossless
+        # cores left out and each track given its bitrate. Every transcode here
+        # names its title (handbrake_all), which is where this applies.
+        "audio-tracks-args",
+        f"{RIPPER}/handbrake.py",
+        ('    if track_number is not None:\n        cmd += f"-t {track_number} "\n'),
+        (
+            "    if track_number is not None:\n"
+            "        # _arm_source_patch audio-tracks-args\n"
+            '        cmd += f"-t {track_number} "\n'
+            "        cmd += _arm_audio_arguments(srcpath, track_number)\n"
         ),
     ),
     (

@@ -95,6 +95,9 @@ spec:
             - mountPath: /usr/local/bin/arm-duplicate-titles.py
               name: init-scripts
               subPath: arm-duplicate-titles.py
+            - mountPath: /usr/local/bin/arm-audio-tracks.py
+              name: init-scripts
+              subPath: arm-audio-tracks.py
             - mountPath: /etc/service/armui/run
               name: init-scripts
               subPath: armui.sh
@@ -187,6 +190,8 @@ spec:
                 path: arm-whole-disc.py
               - key: arm-duplicate-titles.py
                 path: arm-duplicate-titles.py
+              - key: arm-audio-tracks.py
+                path: arm-audio-tracks.py
               - key: armui.sh
                 path: armui.sh
         - name: data
