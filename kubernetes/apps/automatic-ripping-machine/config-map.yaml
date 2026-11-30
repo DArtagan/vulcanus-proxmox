@@ -1250,6 +1250,7 @@ data:
         "PresetList": [
             {
                 "AlignAVStart": false,
+                "AudioAutomaticNamingBehavior": "unnamed",
                 "AudioCopyMask": [
                     "copy:truehd",
                     "copy:dtshd"
@@ -1274,6 +1275,7 @@ data:
                     }
                 ],
                 "AudioSecondaryEncoderMode": true,
+                "AudioTrackNamePassthru": true,
                 "AudioTrackSelectionBehavior": "all",
                 "ChapterMarkers": true,
                 "ChildrenArray": [],
@@ -1282,12 +1284,12 @@ data:
                 "Folder": false,
                 "FolderOpen": false,
                 "InlineParameterSets": false,
-                "MetadataPassthrough": true,
+                "MetadataPassthru": true,
                 "Mp4iPodCompatible": false,
                 "Optimize": false,
                 "PictureAllowUpscaling": false,
                 "PictureAutoCrop": true,
-                "PictureBottomCrop": 22,
+                "PictureBottomCrop": 0,
                 "PictureChromaSmoothCustom": "",
                 "PictureChromaSmoothPreset": "off",
                 "PictureChromaSmoothTune": "none",
@@ -1331,7 +1333,7 @@ data:
                 "PictureSharpenFilter": "off",
                 "PictureSharpenPreset": "",
                 "PictureSharpenTune": "",
-                "PictureTopCrop": 22,
+                "PictureTopCrop": 0,
                 "PictureUseMaximumSize": true,
                 "PictureWidth": 7680,
                 "PresetDescription": "AV1 10-bit video (SVT-AV1 preset 4, CRF 30), same resolution and fps as source, every audio track as Opus in its own layout up to 7.1, mkv container, all subtitles",
@@ -1347,11 +1349,13 @@ data:
                     "eng",
                     "any"
                 ],
+                "SubtitleTrackNamePassthru": true,
                 "SubtitleTrackSelectionBehavior": "all",
                 "Type": 1,
                 "UsesPictureFilters": true,
                 "VideoAvgBitrate": 15000,
                 "VideoColorMatrixCodeOverride": 0,
+                "VideoColorRange": "limited",
                 "VideoEncoder": "svt_av1_10bit",
                 "VideoFramerate": "auto",
                 "VideoFramerateMode": "vfr",
@@ -1360,19 +1364,19 @@ data:
                 "VideoLevel": "auto",
                 "VideoMultiPass": false,
                 "VideoOptionExtra": "lp=3",
+                "VideoPasshtruHDRDynamicMetadata": "all",
                 "VideoPreset": "4",
                 "VideoProfile": "auto",
-                "VideoQSVDecode": false,
                 "VideoQualitySlider": 30.0,
                 "VideoQualityType": 2,
                 "VideoScaler": "swscale",
-                "VideoTune": "",
+                "VideoTune": "vq",
                 "VideoTurboMultiPass": false,
                 "x264Option": "",
                 "x264UseAdvancedOptions": false
             }
         ],
-        "VersionMajor": 53,
+        "VersionMajor": 72,
         "VersionMicro": 0,
         "VersionMinor": 0
     }

@@ -29,39 +29,52 @@ confirming it on a disc ripped after deploying (*Done when*).
 presets add
 `enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s`
 with tune `psnr`; this preset has `lp=3` and, after import, tune `vq`
-(*Video encoder* in the doc). Test on a clip of each kind: a grainy film DVD,
-a clean Blu-ray, and animation. Compare size and appearance at the same CRF,
-and against the current preset. Variance boost makes files larger at a given
-CRF, so the CRF may need moving with it.
+(*Video encoder* in the doc). **Measured** on nine kinds of source (*video
+test encodes* in the evidence): at the same VMAF its files are 17–23% smaller
+on animation and the clean film DVD, about the same on four, and 7–20% larger
+on the grainy DVD, the TV DVD and the dark Blu-ray. At CRF 30 it is 1–90%
+larger, the dark Blu-ray most, and encodes 28% slower. Its `vq`-tune form
+costs far more for nothing, and is out. What VMAF can't say is whether
+variance boost's work in dark and flat areas, which is what it is for, is
+visible: *The Batman*'s clips in `captures/video-test/viewing/` (`2-tuning--`)
+are for that. **For Will:** keep the current tuning, or take HandBrake's at
+CRF 30, or at CRF 32–34 to hold sizes.
 
 **3. Video: quality by source.** CRF 30 is near the lower-quality end of
 HandBrake's SVT-AV1 range for DVDs (RF 22–32) and mid-range for 1080p (25–35);
 *Downton Abbey*'s 1080p picture came out at 0.81 Mb/s. `HB_PRESET_DVD` and
 `HB_PRESET_BD` can name different presets, so a DVD preset at a lower CRF costs
-one more preset in the ConfigMap. Settle it by watching test clips on the
-largest screen they will be seen on. Disc size matters less than it seems
-while audio is most of the file (item 1).
+one more preset in the ConfigMap. **Measured:** from CRF 30 to 26 a DVD's video
+grows 32–45% (film DVD 333 to 489 MB an hour) for about +1 VMAF; a Blu-ray's
+22–27% for about +0.5. A 2 h DVD at CRF 26 is about 1 GB of video. The
+`3-crf--` clips are for watching each pair on the largest screen they'll be
+seen on. **For Will:** keep 30 for both, or a DVD preset at 26 or 28.
 
 **4. Video: film grain synthesis.** `film-grain=8` suits live action with
 normal grain (SVT-AV1's advice) and shrinks grainy films most, but would put
-grain on animation, which gets 4. One preset can't tell them apart. Worth a
-test on a grainy DVD, and on animation, before deciding whether the gain
-justifies the mismatch.
+grain on animation, which gets 4. One preset can't tell them apart.
+**Measured:** it saves next to nothing here. `film-grain=8` alone, as SVT-AV1
+4.1 defaults its denoising off, changes no source's size by more than 2%; with
+`film-grain-denoise=1` the grainy DVD (*Pale Rider*) saves 2% and the animated
+Blu-ray 11%, and encoding is 3.9 times slower. DVDs' grain is mostly lost to
+MPEG-2 already. **Proposed: leave it off.** The `4-grain--` clips are there if
+you want to see it.
 
 **5. Frame rate: hard-telecined DVDs.** Job 34's transcode is 29.97 fps
 with decombed frames where the source has a pulldown pattern (*Frame rate and
 interlacing* in the doc). Turning `PictureDetelecine` on helps such discs and
-can harm truly interlaced ones (concert and TV discs). Test it on job 34's raw
-copy, and on an interlaced TV disc, before choosing.
+can harm truly interlaced ones (concert and TV discs). **Measured:** on job 34
+it removes the duplicate fifth of the frames (1,816 to 1,485, 23% smaller) but
+leaves 158 frames combed against 23 now, the pattern not being clean. On the
+concert DVD, true 60-field video, it drops one frame in five, which judders.
+On soft-telecined DVDs it does nothing. **Proposed: leave it off**, as
+HandBrake's own presets do; the `5-detelecine--` clips show both discs.
 
 **6. The preset file itself.**
 
-- Re-export the preset from HandBrake 1.11.2 so the file says what runs: it
-  comes out as format version 72 with tune `vq` and the other keys import adds
-  written down, and without `MetadataPassthrough` and `VideoQSVDecode`
-  (verified 2026-11-16). The unused manual crop values survive the export,
-  and would go by hand. Export with `HandBrakeCLI --preset-import-file <file>
-  --preset <name> --preset-export <name> --preset-export-file <out>`.
+- **Done in the branch:** re-exported from HandBrake 1.11.2 as format 72, the
+  unused manual crop values zeroed. The job HandBrake builds from it is
+  identical to the old file's.
 
 **Not proposed:** the clean-up filters, crop, pixel aspect, container,
 chapters, subtitles and `lp=3` are as good practice has them (the doc says why

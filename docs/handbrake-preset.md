@@ -14,26 +14,24 @@ Changes under consideration are [`todos/handbrake-preset.md`](../todos/handbrake
 The raw copy of every disc is kept beside its film, so any change can be applied
 to past titles by transcoding again.
 
-## What runs is not quite what the file says
+## The file and the HandBrake that runs it
 
 ARM's image runs **HandBrake 1.11.2**, which bundles **SVT-AV1 4.1.0**. The file
-says `"VersionMajor": 53`, an older preset format, and HandBrake upgrades it on
-import (`libhb/preset.c`, the `import_*` functions). The upgrade fills in what
-version 53 lacked:
+is HandBrake 1.11.2's own export of the preset (`--preset-export`), preset
+format 72, so it holds every key HandBrake reads, with the values it runs. An
+older file is upgraded on import (`libhb/preset.c`, the `import_*` functions),
+filling in what its format lacked; a re-export writes that down. Re-export
+after a HandBrake upgrade, and check that the job HandBrake builds is
+unchanged:
 
-| key | value after import | effect |
-|---|---|---|
-| `VideoTune` | `vq` (the file has `""`) | SVT-AV1's visual-quality tune; see *Video encoder* |
-| `MetadataPassthru` | from the file's `MetadataPassthrough` | the old key's value carried to the new name |
-| `VideoPasshtruHDRDynamicMetadata` | `all` | HDR10+ and Dolby Vision metadata kept where a source has it |
-| `AudioTrackNamePassthru`, `SubtitleTrackNamePassthru` | `true` | each output track takes its source track's name; see *Audio* |
-| `AudioAutomaticNamingBehavior` | `unnamed` | tracks without a source name get none |
-| `VideoColorRange` | `limited` (the template's default) | studio range, as every disc is |
+```bash
+HandBrakeCLI --preset-import-file <file> --preset vulcanus-handbrake-preset \
+  --preset-export vulcanus-handbrake-preset --preset-export-file <out>
+```
 
 HandBrake logs the job it actually runs, as JSON, at the top of each encode
 (`json job:`). That log, not the preset file, is the authority on what a
-transcode was made with. `VideoQSVDecode` in the file is a key no current
-HandBrake reads.
+transcode was made with.
 
 ## Video encoder and rate control
 
@@ -45,13 +43,15 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
 | `VideoQualityType` | `2` | constant quality (CRF), not a target bitrate |
 | `VideoQualitySlider` | `30` | the CRF; lower is higher quality and larger |
 | `VideoPreset` | `4` | SVT-AV1's speed/efficiency trade, 0 slowest to 13 fastest |
-| `VideoTune` | `vq` after import | the rate-distortion target: visual quality rather than PSNR |
+| `VideoTune` | `vq` | the rate-distortion target: visual quality rather than PSNR |
 | `VideoOptionExtra` | `lp=3` | options passed to SVT-AV1 as written |
 | `VideoProfile`, `VideoLevel` | `auto` | chosen by the encoder from the stream |
 | `VideoMultiPass`, `VideoTurboMultiPass` | `false` | one pass |
 | `VideoAvgBitrate` | `15000` | unused: only read when `VideoQualityType` is a bitrate |
 | `VideoHWDecode` | `0` | sources decoded on the CPU |
 | `VideoColorMatrixCodeOverride` | `0` | colour tags taken from the source |
+| `VideoColorRange` | `limited` | studio range, as every disc is |
+| `VideoPasshtruHDRDynamicMetadata` | `all` | HDR10+ and Dolby Vision metadata kept where a source has it (the key's spelling is HandBrake's) |
 
 **Good practice, and where this preset stands:**
 
@@ -151,7 +151,7 @@ How the picture is cropped and whether it is scaled.
 |---|---|---|
 | `PictureCropMode` | `0` | automatic crop: black borders detected and removed |
 | `PictureAutoCrop` | `true` | older key for the same |
-| `PictureTopCrop`, `PictureBottomCrop`, `PictureLeftCrop`, `PictureRightCrop` | 22, 22, 0, 0 | ignored: read only in crop mode 3, custom |
+| `PictureTopCrop`, `PictureBottomCrop`, `PictureLeftCrop`, `PictureRightCrop` | 0 | ignored: read only in crop mode 3, custom |
 | `PicturePAR` | `auto` | keeps the source's pixel aspect ratio: anamorphic DVDs stay 720 wide with their shape in the stream's aspect flag |
 | `PictureItuPAR` | `false` | the generic 720-wide DVD aspect, not the ITU 704-wide one |
 | `PictureKeepRatio` | `true` | dimensions keep the display aspect |
@@ -282,7 +282,9 @@ argument beside the preset (*Arguments beside the preset*).
 |---|---|---|
 | `FileFormat` | `av_mkv` | Matroska |
 | `ChapterMarkers` | `true` | the disc's chapters kept |
-| `MetadataPassthrough` → `MetadataPassthru` | `true` | the source's global tags copied |
+| `MetadataPassthru` | `true` | the source's global tags copied |
+| `AudioTrackNamePassthru`, `SubtitleTrackNamePassthru` | `true` | each output track takes its source track's name, where it has one; ARM's edit names the audio tracks itself (*Audio*) |
+| `AudioAutomaticNamingBehavior` | `unnamed` | an audio track with no source name is named by its layout, *Stereo* or *Surround* |
 | `AlignAVStart` | `false` | no padding to align audio and video starts; an MP4-player workaround |
 | `Optimize`, `Mp4iPodCompatible`, `InlineParameterSets` | `false` | MP4 and streaming options, unused in MKV |
 
