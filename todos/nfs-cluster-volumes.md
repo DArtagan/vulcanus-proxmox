@@ -202,7 +202,8 @@ claim, and prune the old pair once nothing mounts it. Rollback is a revert.
 - **Two SMB PVs of one share on one node will not unstage**
   (`docs/shared-storage.md`, *When it breaks*). `audio-rw-pv`,
   `audio-rw-arm-pv` and `audio-rw-beets-pv` all mount `audio-rw`, and
-  `video-pv` and `video-arm-pv` both mount `media/video`. Expect it at every
+  `video-pv`, `video-arm-pv` and `video-reelbarrow-pv` all mount
+  `media/video`. Expect it at every
   cutover that empties a node of such a pair. It ends when the pairs do.
 - `csi-driver-smb` and the `smb-credentials` secret stay until the last SMB PV
   is gone. Desktops keep SMB permanently, so Samba stays regardless.
@@ -212,7 +213,8 @@ Current SMB claims and what declares them (Deployments and CronJobs,
 
 | PVC | share | consumers |
 |---|---|---|
-| `video-pvc` | `media/video` | plex, filebot, youtube-dl, reelbarrow, media-toolkit-webtop |
+| `video-pvc` | `media/video` | plex, filebot, youtube-dl, media-toolkit-webtop |
+| `video-reelbarrow-pvc` | `media/video` (uid/gid 1000 mount) | reelbarrow |
 | `audio-rw-pvc` | `audio-rw` | plex, podbook-rebound, pinepods, media-toolkit-webtop, podcast-feed-snapshot (CronJob) |
 | `audio-rw-beets-pvc` | `audio-rw` (uid/gid 1000 mount) | beets-flask, beets-import and beets-replaygain (CronJobs) |
 | `photos-pvc` | `photos` | photoprism, salamander |
@@ -224,6 +226,26 @@ The three unused claims can be pruned rather than moved. `audio-rw-beets-pv`
 exists only to set uid/gid 1000 on a CIFS mount, which NFS has no equivalent
 for and does not need: beets's writes arrive as `piraeus` like everyone's, so
 its claim moves to the same audio volume.
+
+**`video-reelbarrow-pv` is the same stopgap, and is retired the same way.**
+reelbarrow runs as uid 1000 and files ARM's output from `video/import` into
+`movies` and `shows` by rename, so it needs write over the libraries and the
+inbox both. Over SMB that took a second mount of `media/video` reporting uid
+1000 (Will, 2026-11-30, in reelbarrow's `first-filing`, choosing it over
+running reelbarrow as root or moving it to NFS early). Once media's video
+volume is on NFS, reelbarrow moves to it like every other writer and the PV
+and its claim are deleted. Two things to check first, since reelbarrow stores
+share paths in its manifests and in each filing's record beside the film:
+
+- **`smb-charset-utf8` has landed**, so the paths it recorded over SMB name
+  the same files over NFS. Read its records for non-ASCII or mangled paths
+  before the move, as Stump's database was read.
+- **`piraeus` can rename out of `video/import` and into the libraries.**
+  Under the tiers that needs the media tiers (step 5) in place: `import`
+  shared-tier and group-writable, the libraries owned by `piraeus`. Today
+  `import` is `nobody`-owned 775, which `piraeus` can't write. Test it with a
+  throwaway PV and a pod as reelbarrow runs, a rename from `import` into
+  `movies`, before cutting over.
 
 ## Suggested order
 

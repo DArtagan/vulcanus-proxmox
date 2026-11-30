@@ -68,7 +68,7 @@ spec:
       volumes:
         - name: video
           persistentVolumeClaim:
-            claimName: video-pvc
+            claimName: video-reelbarrow-pvc
         - name: data
           persistentVolumeClaim:
             claimName: reelbarrow-pvc

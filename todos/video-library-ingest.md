@@ -61,9 +61,17 @@ under *Decisions already made*. These bind this half:
 
 `kubernetes/apps/reelbarrow/`, in the `apps` namespace beside filebot and Plex:
 
-- **The video share** through `video-pvc`, at `/video`, **read-only**. One
-  mount covers both `import/` and the libraries, which filing needs, because
-  filing is a `rename()` within one filesystem.
+- **The video share** through its own claim, `video-reelbarrow-pvc`, at
+  `/video`, **read-only** while dry run is on. One mount covers both `import/`
+  and the libraries, which filing needs, because filing is a `rename()`
+  within one filesystem. Its PV, `video-reelbarrow-pv`, mounts `media/video`
+  reporting uid and gid 1000, as `audio-rw-beets-pv` does for beets: through
+  `video-pv`, which reports `root:root` 0755, the image's uid 1000 was
+  refused a `mkdir` (2026-11-30). Through a test PV with the same options it
+  made folders in `import/` and `movies/` and renamed a file from one to the
+  other, arriving on the fileserver as `nobody`, 664 and 775, as ARM's
+  output does. Will chose it on 2026-11-30 over running reelbarrow as root
+  or moving it to NFS early; `todos/nfs-cluster-volumes.md` retires it.
 - **A 5 Gi `openebs-hostpath` claim** at `/data`, for SQLite (job state and
   the inbox's plans). It gets K8up's default volume backup. The library's
   history isn't on it: each filing's record is written into the library,
@@ -96,10 +104,8 @@ reelbarrow reads it.
 
 Done in reelbarrow's `first-filing`, and only after its preconditions pass. In
 one commit, set `REELBARROW_DRY_RUN` to `"false"` and drop `readOnly` from the
-video mount. One precondition belongs here: `video-pv` mounts with options
-`rw` and nothing else (verified 2026-10-05). It sets no `uid`, `gid`,
-`file_mode` or `dir_mode`, so whether the image's uid 1000 may write to the
-share is unknown until tested.
+video mount. Write permission, the precondition that belonged here, is
+settled by reelbarrow's own PV, above.
 
 ---
 
