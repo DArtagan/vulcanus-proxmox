@@ -5,8 +5,8 @@
 > Re-encode the 21 discs ripped between the raw-copy overhaul and the current
 > HandBrake preset, from their raw copies, so their transcodes get the preset's
 > tuning, CRF and audio. Read this spec, then `docs/handbrake-preset.md` and
-> *Rip and Transcode Pipeline* in `docs/automatic-ripping-machine.md`. Settle
-> the open questions with Will before encoding anything.
+> *Rip and Transcode Pipeline* in `docs/automatic-ripping-machine.md`. Will
+> starts each disc; ask which is next, and run nothing without his mark.
 
 ## Why
 
@@ -73,43 +73,62 @@ All 15 Blu-rays carry DTS-HD MA, so their main track changes most.
   its play-all beside its four episodes: 207 of its 414 minutes. Run now, the
   play-all is skipped.
 
+## Decisions
+
+Will, 2026-11-30, on the questions this spec left open:
+1. *"Yes, let's proceed with the Option 1 approach - pairing with that an
+   attempt at fixing up the metadata as much as we can."* Through ARM, one
+   job a disc, so ARM's skip drops job 80's play-all and the misfiled discs'.
+2. *"Yes, update all the fields you can."* Every Downton series disc takes
+   the identity job 103 was given in ARM's UI: title *Downton Abbey*, year
+   2010–2015, type series, IMDb `tt1606375`, its poster. ARM's UI sets
+   nothing else, and the `job` table has no season or disc column; the label
+   carries both, and reelbarrow's episode matching files the episodes.
+3. *"Yes, delete once we have the new transcode."* Each disc's old transcodes
+   go once its new ones pass the checks below.
+4. *"In order to manage timing against the ARM VMs resources, discs will be
+   launched one at a time - on my mark."* No disc starts until Will says so.
+
+Job 98 already reads *Downton Abbey*, series, set by hand after it ran, but
+it ran as a movie: its log says `video_type: movie`, it kept its play-all
+(title 6) beside three extras, and its files are in
+`completed/movies/Downton-Abbey-Season-4-Promo (2013)_179383964069/`. It is
+re-encoded like the other six.
+
 ## How
 
-Not decided; settle it with Will first. Each title is to be encoded as ARM
-would encode it today:
-- its HandBrake command built by ARM's own `build_handbrake_command`, with
-  the preset, `HB_ARGS_DVD` or `HB_ARGS_BD`, and the audio edit's
-  per-title arguments;
-- the titles chosen by the duplicate-titles skip, with the disc's type set
-  right.
+`tools/arm-reencode/reencode.py`, run in ARM's container, one job a call. It
+refuses unless ARM is idle (no HandBrake, no MakeMKV, no unfinished job), the
+job is one of the 21 and successful, and its raw copy passed both checks and,
+for a DVD, `titles/` still numbers as its record does. A run then:
+- gives the job today's `HB_ARGS_DVD` and `HB_ARGS_BD`, which every job here
+  holds from before the preset, as ARM reads its job's own copy of the
+  configuration, and for a Downton series disc the identity above;
+- clears the job's HandBrake tracks and the record's comparison, since
+  `handbrake_all` adds a track per title its scan finds and encodes every
+  HandBrake track the job has;
+- calls ARM's own `handbrake_all` into a scratch folder under `transcode/`,
+  then `move_files_post` into a completed folder of its own, beside the old,
+  so the skip, the audio edit and the record's `transcode` paths are ARM's
+  patched code's. ARM's `move_files_main` won't move onto a file already
+  there, so a new folder is what lets the new transcodes land at all.
 
-The options:
+It runs detached, on CPUs 1 to the last, as ARM's disc wrapper runs a job, and
+logs to the job's log with `_reencode` added. What a run changes is saved
+first under `/root/logs/reencode/`, which outlives the pod; a run that fails
+restores it, and `--restore` does the same for one killed outright, so a
+SIGTERM from a roll of ARM's pod leaves the job as it was. `--check` runs the
+checks below, and `--finish` deletes the old transcodes, never a file another
+successful job's record names, and where the job's identity is unchanged
+gives the new folder the old one's name back.
 
-1. **Through ARM, one job a disc.** Correct each misfiled job's title and type
-   in ARM's UI (`/updatetitle`, `updatetitle` in `arm/ui/jobs/jobs.py`, which
-   sets `video_type_manual`), then run
-   ARM's transcode stage for that job from its raw copy, so the skip, the
-   record's `transcode` paths and the move into `completed/` all happen as
-   on a new rip. ARM has no entry point that transcodes a finished job; one
-   would be written, as a script in the pod calling `handbrake_all` with the
-   job's record, or as an edit like the others.
-2. **A script beside ARM.** In ARM's pod, for each title the record keeps
-   (`titles[].transcode` not null, after the skip is recomputed), run the
-   command `build_handbrake_command` gives, to a scratch folder, then replace
-   each old transcode in place. Simpler, but the record's paths and the skip
-   are this script's to keep right, not ARM's.
+A disc inserted mid-run queues behind it, by ARM's one-transcode limit.
+reelbarrow is in dry run (`REELBARROW_DRY_RUN`), so nothing is filed
+mid-re-encode; if that changes first, these jobs' manifests need holding back.
 
-Either way:
-- **One encode at a time, while ARM is idle**, on CPUs 1–5, as ARM runs them.
-  A disc inserted mid-run would queue behind it; pause between discs if a rip
-  is wanted.
-- **Write to a scratch folder and swap in only a complete transcode.** An
-  interrupted encode must not leave a partial file where a whole one was.
-- **The old transcode goes when its replacement is checked** (below). No
-  folder is deleted until then.
-- **reelbarrow must not file a job mid-re-encode.** It is in dry run
-  (`REELBARROW_DRY_RUN`), so nothing is filed today; if that changes first, the
-  manifests of these jobs need holding back.
+Done on a copy of ARM's database in the pod: a snapshot, the preparation and
+a restore of jobs 85 and 89 put back their fields, configuration, tracks and
+record exactly. Every one of the 21 reads `ready`.
 
 ## Order
 
@@ -118,29 +137,29 @@ on short encodes and on the series and movie routes both. Then one Blu-ray,
 *A New Era* (job 78), checked in full before the rest. Then the Downton
 series discs in order, about 5 days of encoding for all 15 Blu-rays at the
 10 fps a 1080p title runs under the preset, less what the corrected skip
-leaves out.
+leaves out. Each on Will's mark.
+
+Run order, by job: 89, 90, 91, 92, 88, 87; 78; 79, 80, 83, 84, 85, 86, 93, 94,
+95, 96, 97, 98, 103, 104.
 
 ## Checking each disc
 
+`--check` does each of these, and prints the job log's `Skipping` lines:
 - The HandBrake log's `json job:` for each title: quality 24 (DVD) or 26
-  (Blu-ray), tune `psnr`, HandBrake's options, and the audio the edit chose.
-- `ffprobe` on each new transcode: the first audio track the lossless track's
-  layout and the default, no core beside it, stereo at 192 kb/s, the duration
-  within a second of the old transcode's for the same title.
+  (Blu-ray), tune `psnr`, the preset's options, and the audio the edit chose
+  with its bitrates.
+- `ffprobe` on each new transcode: Opus throughout, each track's channels at
+  the edit's bitrate for them, the first track the lossless track's layout
+  and the only default, no core chosen beside its lossless track, the
+  duration within a second of the old transcode's for the same title.
 - The title count against the old: the same, except where the corrected type
-  or the skip changes it, which the job log's `Skipping` lines say.
-- The record's `titles[].transcode` paths name the new files.
+  or the skip changes it.
+- The record's `titles[].transcode` paths name the new files, and no file in
+  the new folder goes unrecorded.
 
-## Open questions
-
-- **Which way, 1 or 2**, and whether job 80's play-all and the misfiled discs'
-  play-alls are dropped (option 1 drops them; option 2 only if its skip is
-  recomputed).
-- **The misfiled discs' identity**: series *Downton Abbey* with which season
-  and disc, which ARM's UI can set; reelbarrow's episode matching is what
-  files them by episode.
-- **What happens to the old transcodes**: deleted once replaced, or kept
-  until Will has watched some of the new ones.
+Run against job 105's transcodes, the first under the current preset, it
+passes every title; against job 104's, under the old preset, it reports
+quality 30, tune `vq`, and the audio left to the preset.
 
 ## Done when
 
