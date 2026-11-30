@@ -395,6 +395,31 @@ Single encodes on five CPUs here, before and after HandBrake's tuning and the
 new CRF: the film DVD cut 185 to 148 fps (−20%), the clean Blu-ray cut 65 to
 50 fps (−24%). Peak memory on the Blu-ray was 2.05 GiB either way.
 
+Community recommendations, each on top of the decided settings (HandBrake's
+tuning, CRF 24 on the DVDs, 26 on the Blu-rays; `matrix4.jsonl`), from the
+*Codec Wiki*'s SVT-AV1 v3.0 parameter study (av1.wiki, *Deep Dive into
+SVT-AV1's Evolution (Part 2)*, 2025-07-02) and the JET encoding guide's
+SVT-AV1 page. Size against the decided encode, VMAF difference:
+
+| source | `luminance-qp-bias=25` | `qm-min=4` | `tile-columns=1` |
+|---|---|---|---|
+| film DVD | +20.0%, +0.41 | −3.9%, +0.02 | +0.3%, 0.00 |
+| grainy DVD | +14.1%, +0.22 | −3.3%, 0.00 | +0.2%, −0.01 |
+| animated DVD | +8.2%, +0.26 | −3.5%, −0.06 | +0.3%, −0.02 |
+| TV DVD | +15.5%, +0.26 | −7.1%, +0.01 | +0.6%, −0.01 |
+| telecined DVD | +13.2%, +0.29 | −4.5%, 0.00 | +0.2%, 0.00 |
+| concert DVD | +12.9%, +0.23 | −2.4%, −0.01 | +0.5%, 0.00 |
+| clean BD | +9.6%, +0.16 | −1.5%, −0.02 | +0.4%, −0.01 |
+| dark BD | +14.3%, +0.22 | −0.4%, −0.01 | +1.2%, −0.01 |
+| animated BD | +13.2%, +0.20 | −2.6%, −0.01 | +0.3%, 0.00 |
+
+Luma bias's gain is exactly what a lower CRF gives at the same size, on every
+source to within 0.03 VMAF, on dark frames too. `qm-min=4` saves 0.4–7.1% at
+the same score. Tiles cost 0.2–1.2% in size; decoding the animated Blu-ray
+cut with dav1d (FFmpeg 9.0.2) on four cores took 1.46 s against 1.87 s
+without (−22%, three runs each within 2%), and on one or two threads the same
+within 3%.
+
 Re-exported from HandBrake 1.11.2 (`--preset-export`), the preset is format 72
 with the keys import adds written down, and `MetadataPassthrough` and
 `VideoQSVDecode` gone. The job HandBrake builds from it, with the unused manual

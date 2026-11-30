@@ -66,10 +66,10 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
 - **Preset 4** sits in the range SVT-AV1 calls *"commonly used by home
   enthusiasts as they represent a balance of efficiency and reasonable
   compute time"* (presets 4–6), with the advice to *"use the lowest preset
-  that is tolerable"*. Before HandBrake's tuning and the lower CRFs, a 1080p
-  Blu-ray encoded at about 13 fps here, nearly four hours for a two-hour film;
-  on a test machine the two together slow a Blu-ray by about a quarter and a
-  DVD by a fifth.
+  that is tolerable"*. Before HandBrake's tuning, a 1080p Blu-ray encoded at
+  about 13 fps here, nearly four hours for a two-hour film; on a test machine
+  the tuning slows a Blu-ray by about a quarter and a DVD by a fifth. The CRF
+  barely changes encoding time.
 - **CRF 24 for DVDs, 26 for Blu-rays.** HandBrake recommends SVT-AV1 RF 22–32
   for 480p/576p DVDs and 25–35 for 1080p, lower for lower resolutions, since a
   DVD is enlarged several times to fill a screen and its flaws with it. At 30

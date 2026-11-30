@@ -95,7 +95,11 @@ says why for each).
   - **CRF 26 for Blu-rays.** Will: *"Let's do 26 for blu-ray."* Video about
     1.6 GB for a two-hour Blu-ray (1.5–2.1), from 1.0 GB. Its audio is set by
     its track count: about 0.8 GB for *Dredd*'s three, 1.3 GB for *A New
-    Era*'s five, so 2.5–3 GB in all.
+    Era*'s five, so 2.5–3 GB in all. Reconsidered against 30, which looked
+    nearly the same: 26 costs no encoding time (the tuning's slowdown is the
+    same at either) and about 0.2 GB more video a film, about 10 GB across the
+    48 Blu-ray discs in `raw/`, for +0.3 VMAF. Will: *"Great, given those very
+    mild costs now in context: 26 is fine."*
   - **One preset.** It carries the Blu-ray CRF, and `HB_ARGS_DVD` passes
     `--quality 24`, which HandBrakeCLI applies over the preset: checked in
     ARM's argument order, the job reads quality 24 for a DVD and 26 for a
@@ -103,9 +107,9 @@ says why for each).
   - **Film grain off.** Will: *"Great, keeping film grain off."*
   - **Detelecine off.** Will: *"Okay, we'll leave it off - per the
     default."*
-  - **Preset 4 stays.** Encoding is SVT-AV1 preset 4, *HQ*'s; the tuning and
-    the lower CRFs make a Blu-ray about a quarter slower to encode, a DVD a
-    fifth.
+  - **Preset 4 stays.** Encoding is SVT-AV1 preset 4, *HQ*'s. HandBrake's
+    tuning makes a Blu-ray about a quarter slower to encode, a DVD a fifth;
+    the lower CRFs add nothing to that.
 
 ## Open questions
 
