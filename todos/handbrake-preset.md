@@ -91,16 +91,24 @@ copy, and on an interlaced TV disc, before choosing.
 chapters, subtitles and `lp=3` are as good practice has them (the doc says why
 for each).
 
+## Decided
+
+- **AV1 and Opus stay** (2026-11-29). Will: *"For the sake of open
+  standards, I prefer AV1 (and Opus) over HEVC."* Of the clients that played
+  video in the last year, the iPhone plays both directly; the Capsule II
+  projector and the browsers play neither, so Plex re-encodes for them. That
+  costs about one of worker-0's eight cores per 1080p stream, against a node
+  that averages 7% busy, so nothing in the preset is tuned for it. If the
+  Capsule II stutters, the remedies are on Plex's side (a CPU request for its
+  pod, or Optimized Versions), not the library's codec.
+
 ## Open questions
 
-- **Which Plex clients play AV1 and Opus directly.** A client that can't decode
-  AV1 makes Plex re-encode the video on the server for every play, and
-  multichannel Opus support varies by device. Plex publishes no list for
-  either. Nothing reelbarrow has filed in AV1 has been played yet, so the
-  answer is in Plex's dashboard once one is: whether a play shows *Direct Play*
-  or *Transcode*.
-- **7.1 sources.** The 5.1 entry downmixes them. Whether any disc here has 7.1
-  hasn't been checked.
+- **Whether an AV1 play on the Capsule II is smooth.** None has happened in the
+  logs; the first one, watched in Plex's dashboard, confirms the cost measured.
+- **7.1 sources.** At least nine Blu-rays here have 7.1 TrueHD or DTS-HD MA,
+  which the 5.1 entry downmixes; no DVD does. Whether to keep 7.1 belongs to
+  item 1.
 
 ## How to test a change
 
