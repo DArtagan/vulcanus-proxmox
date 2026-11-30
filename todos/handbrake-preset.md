@@ -95,11 +95,14 @@ for each).
     pursue option A for this project: the ARM patch."* A HandBrake fix is
     drafted for upstream (below), and the edit's core-dropping can go once
     ARM's image ships one.
-  - **Bitrates: 64 mono, 192 stereo, 320 for 5.1, 384 for 7.1.** The family
+  - **Bitrates: 96 mono, 192 stereo, 320 for 5.1, 384 for 7.1.** The family
     are audiophiles with good speaker systems. Every stereo track gets 192.
     Will: *"we can't know whether it's a director's commentary or a
     high-quality language dub. And for a foreign film, that might make quite
-    the difference."* It adds 29 MB an hour per stereo track over 128.
+    the difference."* It adds 29 MB an hour per stereo track over 128. Mono
+    gets stereo's rate a channel, raised from 64 (Will, 2026-11-30: *"yes
+    please, make the change to raise mono's bit rate"*); the mono tracks here
+    are old films' dubs and secondary tracks.
 
 ## Open questions
 

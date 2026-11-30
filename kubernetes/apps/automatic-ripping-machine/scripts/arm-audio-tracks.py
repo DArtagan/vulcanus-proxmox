@@ -19,8 +19,9 @@ import json as _arm_json
 import re as _arm_re
 
 # kb/s by the channels encoded. Every stereo track gets the same: nothing on a
-# disc tells a commentary from a film's original-language mix.
-_ARM_BITRATES = {1: 64, 2: 192, 6: 320, 8: 384}
+# disc tells a commentary from a film's original-language mix. Mono gets
+# stereo's rate a channel, for the same reason.
+_ARM_BITRATES = {1: 96, 2: 192, 6: 320, 8: 384}
 # HandBrake's codec of a lossless track a core is split from: DTS-HD and TrueHD.
 # DTS Express shares DTS-HD's, and has no core sharing its stream.
 _ARM_LOSSLESS = (0x40000, 0x2000000)

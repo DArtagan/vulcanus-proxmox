@@ -182,12 +182,12 @@ class Encoding(Base):
         args = self.arguments("dredd")
         self.assertEqual(args["--ab"], ["384", "192", "320"])
 
-    def test_mono_gets_64(self) -> None:
+    def test_mono_gets_stereos_rate_a_channel(self) -> None:
         scan = json.loads(json.dumps(SCANS["cowboy-bebop"]))
         scan["titles"][0]["AudioList"][1]["ChannelCount"] = 1
         self.fake = FakeHandBrake(scan)
         args = options(load(self.fake)["_arm_audio_arguments"]("/raw", "1"))
-        self.assertEqual(args["--ab"], ["192", "64"])
+        self.assertEqual(args["--ab"], ["192", "96"])
 
     def test_more_than_eight_channels_is_encoded_as_7_1(self) -> None:
         scan = json.loads(json.dumps(SCANS["cowboy-bebop"]))

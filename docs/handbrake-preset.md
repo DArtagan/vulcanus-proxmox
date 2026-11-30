@@ -244,11 +244,12 @@ commentaries and second mixes; *all* has never done the swap
 (HandBrake `3215c7ee9`, 1.8.0 onwards).
 
 So ARM's command for each title names its tracks (`--audio`), the cores left
-out, each with a bitrate by its layout (`--ab`) and a name (`--aname`): 64 kb/s
-mono, 192 stereo, 320 for 5.1, 384 for 7.1. Every stereo track gets 192: nothing
-on a disc tells a commentary from a film's original-language mix. A track's name
-is its layout, *Stereo*, *Surround 5.1* or *Surround 7.1*, which is also what
-the preset's automatic naming gives. The first track named is the default.
+out, each with a bitrate by its layout (`--ab`) and a name (`--aname`): 96 kb/s
+mono, 192 stereo, 320 for 5.1, 384 for 7.1. Every stereo track gets 192, and
+mono stereo's rate a channel: nothing on a disc tells a commentary from a
+film's original-language mix. A track's name is its layout, *Mono*, *Stereo*,
+*Surround 5.1* or *Surround 7.1*, which is also what the preset's automatic
+naming gives. The first track named is the default.
 
 A core is the track directly before a lossless one (DTS-HD or TrueHD), in its
 language, from the same disc stream: HandBrake gives the core an id whose low
