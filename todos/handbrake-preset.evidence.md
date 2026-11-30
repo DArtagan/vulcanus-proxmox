@@ -100,8 +100,9 @@ the iPhone.
 | Capsule II | MKV: `h264,hevc,vp8,vp9`; `aac,pcm,mp3,ac3,dca,eac3` | no | no |
 | browsers | MPEG-TS: h264; aac | no | no |
 
-The Capsule II's plays in the logs had their video direct-played (`copy` or
-empty decision) and their audio transcoded. None was AV1. Of the library's 37
+The Capsule II's plays in the logs were direct plays of H.264 or HEVC files
+with AC3 or AAC audio; none was AV1 or Opus. The logs' audio transcodes are all
+music, ALAC to stereo Opus at 121 kb/s. Of the library's 37
 AV1 items, the plays were in 2024 and early 2025, mostly on a Steam Deck, with
 Firefox, an LG webOS TV and the iPhone; the logs from then are gone, so whether
 they were transcoded is unknown.
@@ -115,8 +116,7 @@ encoder chosen. Its pod has no resource requests or limits.
 Over 30 days (Prometheus): `piraeus-worker-0`, Plex's node, 8 CPUs, averaged
 7% busy, 19% at the 99th percentile. Plex's container peaked at 2.5 cores,
 under 0.07 cores 99% of the time, and 1.1 GiB working set; around the Capsule
-II's plays of 11-26 and 11-27 it stayed under 0.05 cores, since those were
-audio-only transcodes.
+II's direct plays of 11-26 and 11-27 it stayed under 0.05 cores.
 
 ffmpeg in ARM's pod (same i7-6800K, ARM idle, to the null muxer) over 60 s of
 *Downton Abbey*'s 1080p AV1 10-bit transcode, from 900 s:
@@ -143,6 +143,51 @@ on *The Cabin in the Woods*, *Downton Abbey* (2019), *Dredd*, *Frostbite*,
 source has more than 6 channels. The Blu-ray audio tracks seen: AC3 289, DTS
 58, DTS-HD MA 108, TrueHD 12, DTS Express 12, LPCM 6, E-AC3 2. One stream file
 per disc is a sample, so this is a floor.
+
+## 2026-11-29: Blu-ray lossless tracks and their cores
+
+HandBrake's scan (1.11.2, in ARM's pod) lists each Blu-ray lossless stream
+twice, as its lossy core and as the full stream, from one PID: on *Dredd* track
+1 `DTS, 5.1 ch, 1536 kbps` (id `0x711100`) and track 2 `DTS-HD MA, 7.1 ch`
+(`0x1100`); on *Downton Abbey: A New Era* track 1 `AC3, 5.1 ch, 448 kbps`
+(`0x761100`) and track 2 `Dolby TrueHD + Dolby Atmos, 7.1 ch` (`0x721100`)
+(`libhb/bd.c`, `add_audio` called twice for TrueHD and DTS-HD). The 7.1 discs'
+main features are all laid out so (`main-feature-audio.txt`): TrueHD + Atmos
+on *The Batman*, *The Man from U.N.C.L.E.* and *A New Era*; DTS-HD MA 7.1, none
+DTS:X, on the other six.
+
+`best_linked_audio` in `libhb/preset.c` swaps a core for its lossless stream
+only when `AudioTrackSelectionBehavior` is not `all`. With `all`, both are
+kept, and the core, listed first, becomes the first track and gets every
+`AudioList` entry. ARM's job logs for every disc with a lossless stream (19)
+show it: *Downton Abbey*'s 5.1 Opus is made from the 1536 kb/s DTS core and
+its lossless 7.1 becomes only a −3 dB stereo track; *A New Era*'s 5.1 Opus is
+made from the 448 kb/s AC3 core.
+
+Test encodes in ARM's pod (60 s from 600 s of the main feature, to `/tmp`;
+`round1.txt`), MB per minute of audio:
+
+| preset | *Dredd* (DTS-HD MA 7.1) | *A New Era* (TrueHD Atmos 7.1) |
+|---|---|---|
+| current | stereo 1.41 + 5.1 2.16, both from the core; stereo 1.41 from the lossless; 2 more stereo at 1.4 | (not run) |
+| one entry, `7point1`, bitrate auto, `all` | 5.1 2.16 from the core; 7.1 2.35 from the lossless; Dolby Surround 2.0 0.67; Spanish 5.1 2.08 | 5.1 2.03 from the core; 7.1 2.13; two 5.1 dubs ~2.05; two stereo ~0.65 |
+| the same, `first` | 7.1 2.35 from the lossless, nothing else | |
+| lossless passed through (`copy`, `all`) | DTS-HD MA 33.5 | TrueHD + Atmos 27.7 |
+| FLAC 24-bit 7.1, `first` | 27.8 | 19.1 |
+
+Automatic bitrate (`AudioBitrate` −1) survives import and gives Opus 96 kb/s
+stereo, 320 for 5.1 and 384 for 7.1. A 2.0 Dolby Surround source comes out with
+mixdown *Dolby Surround*, its matrix kept. With one entry the first track kept
+is the default; the current preset makes its stereo downmix the default. A
+stereo DVD (job 34) comes out as one stereo track at 96 kb/s. For comparison,
+*Downton Abbey*'s AV1 video is about 6 MB/min.
+
+HandBrake's downmix (`libhb/audio_resample.c`, `decavcodec.c`): centre and
+surrounds at −3 dB, LFE dropped, AC3 and E-AC3 sources' own mix levels used
+where the stream carries them, DTS's and TrueHD's not; without
+`AudioNormalizeMixLevel` it is not scaled against clipping. Plex's transcoder,
+for the music it converted in the logs, ran `aresample` with
+`rematrix_maxval=0dB`, a normalised downmix.
 
 ## Sources read
 
