@@ -20,18 +20,81 @@ ARM's image runs **HandBrake 1.11.2**, which bundles **SVT-AV1 4.1.0**. The file
 is HandBrake 1.11.2's own export of the preset (`--preset-export`), preset
 format 72, so it holds every key HandBrake reads, with the values it runs. An
 older file is upgraded on import (`libhb/preset.c`, the `import_*` functions),
-filling in what its format lacked; a re-export writes that down. Re-export
-after a HandBrake upgrade, and check that the job HandBrake builds is
-unchanged:
-
-```bash
-HandBrakeCLI --preset-import-file <file> --preset vulcanus-handbrake-preset \
-  --preset-export vulcanus-handbrake-preset --preset-export-file <out>
-```
+filling in what its format lacked; a re-export writes that down.
 
 HandBrake logs the job it actually runs, as JSON, at the top of each encode
 (`json job:`). That log, not the preset file, is the authority on what a
 transcode was made with.
+
+### When ARM's image brings a new HandBrake
+
+HandBrake arrives inside ARM's image, which Flux updates by itself, so a new
+HandBrake can arrive with nothing to show for it: the preset keeps encoding,
+while HandBrake's defaults and SVT-AV1's may have moved beneath every setting
+it leaves to them. The preset's `ReviewedWithHandBrake` records the version it
+was last reviewed against. At every container start,
+`arm-handbrake-version.py` compares it with what `HandBrakeCLI --version`
+reports and, when they differ, logs `handbrake-version:` to `arm.log` and sends
+a Pushover notification through ARM's own keys. It does so at each restart
+until the review is done.
+
+The review:
+
+1. **Read what changed** since the reviewed version: HandBrake's `NEWS.markdown`
+   for each release in between, the AV1 presets in its
+   `preset/preset_builtin.json` (tune, `VideoOptionExtra`, quality), and the
+   changelog of the SVT-AV1 it bundles (`contrib/svt-av1/module.defs` names the
+   version).
+2. **Re-export the preset** with the new HandBrakeCLI, and compare the job it
+   builds, from a short encode's `json job:`, with the old one's:
+
+   ```bash
+   HandBrakeCLI --preset-import-file <file> --preset vulcanus-handbrake-preset \
+     --preset-export vulcanus-handbrake-preset --preset-export-file <out>
+   ```
+
+   A re-export drops `ReviewedWithHandBrake`, as a key HandBrake doesn't know;
+   put it back.
+3. **Retire workarounds the release fixes.** `--subtitle-default=none` goes
+   once HandBrake's PR #8187 is in (*Arguments beside the preset*). Once
+   HandBrake keeps only a lossless track and not also its core when every track
+   is selected, the edit to ARM need not drop cores, and keeps only its
+   bitrates (*Audio tracks named per title*).
+4. **Test encodes, if HandBrake's AV1 presets or SVT-AV1's defaults moved** in
+   anything this preset leaves to them, or a change is proposed (below).
+5. **Set `ReviewedWithHandBrake`** to the new version, whatever the outcome,
+   and record what changed and why in the commit.
+
+### Testing a change to the preset
+
+The raw copies a test is cut from move and are renamed as the library is
+filed, so what matters is the kind of material, not the titles. A test needs:
+
+- **Each kind of source the library holds**, as each responds to settings
+  differently: a clean film DVD, a grainy film DVD, an animated DVD, a TV DVD,
+  a hard-telecined DVD, an interlaced concert or video DVD, a clean Blu-ray, a
+  dark Blu-ray, and an animated Blu-ray. A setting that helped one kind has
+  hurt another: HandBrake's tuning was 23% smaller than the defaults at equal
+  quality on animation and 20% larger on a dark film.
+- **The hard minute of each**: fine detail, motion, a dark scene, grain,
+  small text. A quiet minute shows nothing. *Field of Dreams*' magazine page
+  of small type was what showed CRF 30 too low for DVDs.
+- **One change at a time**, against the current preset, at the CRF each kind
+  of disc gets (24 DVD, 26 Blu-ray), with audio off, so sizes are the
+  picture's.
+- **Measures:** video size an hour; VMAF mean and its worst 5% of frames,
+  against the source cropped and deinterlaced as the encode was; and VMAF's
+  frame-to-frame change, as quality that pumps from frame to frame showed in
+  playback where stills of the same frames looked alike. VMAF is a guide, not
+  a verdict, and reads grain and DVD-resolution sources poorly.
+- **Will's eyes on the result**, in playback on the screen the library is
+  watched on, not on stills, before anything is adopted: they overruled VMAF
+  on *Field of Dreams*.
+- **Encoding speed**, from single encodes on five CPUs, as ARM has, and memory,
+  against ARM's 8 GiB limit.
+
+`todos/handbrake-preset.evidence.md`, while it exists, and this project's
+commit history have what each setting measured.
 
 ## Video encoder and rate control
 
@@ -330,3 +393,6 @@ subtitles, chapters and tags.
 `Folder`, `FolderOpen` and `ChildrenArray` describe the preset to HandBrake's
 preset list. `UsesPictureFilters` is `true`. `x264Option` and
 `x264UseAdvancedOptions` belong to the x264 encoder and are unused.
+`ReviewedWithHandBrake` is this repository's own, which HandBrake ignores: the
+HandBrake version the preset was last reviewed against (*When ARM's image
+brings a new HandBrake*).

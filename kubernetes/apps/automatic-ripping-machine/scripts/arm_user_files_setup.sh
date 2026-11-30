@@ -29,3 +29,8 @@ mkdir -p /home/arm/arm-incoming
 # ARM starting.
 python3 /usr/local/bin/arm-source-patches.py ||
     echo "WARNING: arm-source-patches.py failed; see /home/arm/logs/arm.log"
+
+# Say if the image's HandBrake isn't the one the preset was reviewed against.
+# Not fatal for the same reason.
+python3 /usr/local/bin/arm-handbrake-version.py ||
+    echo "WARNING: arm-handbrake-version.py failed; see /home/arm/logs/arm.log"

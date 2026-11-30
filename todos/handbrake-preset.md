@@ -123,6 +123,16 @@ says why for each).
     in fine texture, which VMAF doesn't see. Will: *"Let's leave it out for
     now."* Worth a look at frames from the grainy DVD and the animated Blu-ray
     before taking it up.
+- **A review of the preset whenever ARM's image brings a new HandBrake**
+  (2026-11-30). Will: *"Yes, write the procedure and version tripwire into
+  this PR."* The preset records the HandBrake it was reviewed against
+  (`ReviewedWithHandBrake`), and `arm-handbrake-version.py` says at container
+  start, in `arm.log` and by Pushover, when the image's differs; the procedure
+  is `docs/handbrake-preset.md`'s. On how to test a change, Will: *"the
+  original movies are also likely to move in the library. So in this very
+  particular case, specifying what makes for a good test is more important
+  than capturing the mechanisms of that test."* So the doc says what a good
+  test covers, by kind of source, and no test harness is kept.
 
 ## Open questions
 

@@ -1342,6 +1342,7 @@ data:
                 "PresetDescription": "AV1 10-bit video (SVT-AV1 preset 4, CRF 30), same resolution and fps as source, every audio track as Opus in its own layout up to 7.1, mkv container, all subtitles",
                 "PresetDisabled": false,
                 "PresetName": "vulcanus-handbrake-preset",
+                "ReviewedWithHandBrake": "1.11.2",
                 "SubtitleAddCC": false,
                 "SubtitleAddForeignAudioSearch": true,
                 "SubtitleAddForeignAudioSubtitle": false,
