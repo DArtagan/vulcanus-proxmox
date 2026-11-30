@@ -154,6 +154,15 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
 
 **Good practice, and where this preset stands:**
 
+- **AV1 and Opus, for open standards**, over HEVC, which more players decode.
+  Plex re-encodes for a client that can't play them, on the CPU, as Plex's
+  server has no GPU: at 1080p about one of `piraeus-worker-0`'s eight cores a
+  stream, almost all of it the H.264 encode, the AV1 decode an eighth. Of the
+  clients that play video here, the iPhone plays both directly, and the Nebula
+  Capsule II projector and the web browsers play neither, as each client's
+  profile in Plex's logs says (`adapting profile with augmentation data`). If a client stutters,
+  the remedies are on Plex's side, a CPU request for its pod or Optimized
+  Versions, not the library's codec.
 - **Constant quality is right** for a library: HandBrake's own advice is
   *"Always use constant quality unless you have a specific reason not to"*
   (`workflow/adjust-quality` in HandBrake's docs), and SVT-AV1 says multi-pass
@@ -200,8 +209,8 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
   30 played visibly worse: *Field of Dreams*' fine detail smeared and its
   quality pumped from frame to frame, which a still frame doesn't show. The
   tuning steadied that at the same size, and is larger than the defaults on
-  dark and grainy sources, where it keeps what they lose.
-  `todos/handbrake-preset.evidence.md` has the measurements.
+  dark and grainy sources, where it keeps what they lose (*Testing a change to
+  the preset* has the figures).
 - **No film grain synthesis.** SVT-AV1 can remove grain before encoding and
   re-create it at playback from a small model, which its maintainers say
   *"can greatly improve efficiency while retaining visual quality and
