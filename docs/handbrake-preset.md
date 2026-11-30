@@ -41,10 +41,10 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
 |---|---|---|
 | `VideoEncoder` | `svt_av1_10bit` | SVT-AV1, 10 bits per sample even from 8-bit sources |
 | `VideoQualityType` | `2` | constant quality (CRF), not a target bitrate |
-| `VideoQualitySlider` | `30` | the CRF; lower is higher quality and larger |
+| `VideoQualitySlider` | `26` | the CRF for Blu-rays; lower is higher quality and larger. DVDs get 24, from `--quality 24` in `HB_ARGS_DVD` |
 | `VideoPreset` | `4` | SVT-AV1's speed/efficiency trade, 0 slowest to 13 fastest |
-| `VideoTune` | `vq` | the rate-distortion target: visual quality rather than PSNR |
-| `VideoOptionExtra` | `lp=3` | options passed to SVT-AV1 as written |
+| `VideoTune` | `psnr` | the rate-distortion target; the options below add the perceptual work back |
+| `VideoOptionExtra` | `lp=3:enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s` | options passed to SVT-AV1 as written: the level of parallelism, then HandBrake's own AV1 tuning |
 | `VideoProfile`, `VideoLevel` | `auto` | chosen by the encoder from the stream |
 | `VideoMultiPass`, `VideoTurboMultiPass` | `false` | one pass |
 | `VideoAvgBitrate` | `15000` | unused: only read when `VideoQualityType` is a bitrate |
@@ -66,28 +66,43 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
 - **Preset 4** sits in the range SVT-AV1 calls *"commonly used by home
   enthusiasts as they represent a balance of efficiency and reasonable
   compute time"* (presets 4–6), with the advice to *"use the lowest preset
-  that is tolerable"*. A 1080p Blu-ray encodes at about 13 fps here, so a
-  two-hour film takes nearly four hours.
-- **CRF 30.** HandBrake recommends SVT-AV1 RF 22–32 for 480p/576p DVDs and
-  25–35 for 1080p. 30 is in the middle for Blu-ray and near the low-quality end
-  for DVD. HandBrake's own reasoning is that lower resolutions need *lower*
-  numbers, since a DVD is enlarged several times to fill a screen and its
-  flaws with it. The same CRF is used for both because `HB_PRESET_DVD` and
-  `HB_PRESET_BD` name one preset.
-- **Tune and psycho-visual options depart from HandBrake's own AV1 presets.**
-  HandBrake 1.11.2's built-in SVT-AV1 presets (*HQ 2160p60 4K AV1 Surround*,
-  *Matroska/AV1 MKV 2160p60 4K* and the rest) set tune `psnr` with
-  `enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s`,
-  added by HandBrake PR #7286 once SVT-AV1 3.2 fixed the artefacts
-  quantisation matrices caused. Those are the SVT-AV1 features meant for
-  perceived quality: variance boost raises the quality of low-variance
-  blocks, which otherwise blur in *"clouds, skin, and delicate textures"* and
-  in *"night, foggy, and overexposed shots"* (`Docs/Appendix-Variance-Boost.md`);
-  quantisation matrices weight quantisation across frequencies, as other
-  modern encoders do; `ac-bias` preserves texture and grain energy
-  (*"moderate values (1.0–1.5) help retain sharpness and acuity of textures"*,
-  `Docs/Parameters.md`); `tf-strength=1` weakens the temporal filter that
-  smooths detail on reference frames. This preset uses none of them.
+  that is tolerable"*. Before HandBrake's tuning and the lower CRFs, a 1080p
+  Blu-ray encoded at about 13 fps here, nearly four hours for a two-hour film;
+  on a test machine the two together slow a Blu-ray by about a quarter and a
+  DVD by a fifth.
+- **CRF 24 for DVDs, 26 for Blu-rays.** HandBrake recommends SVT-AV1 RF 22–32
+  for 480p/576p DVDs and 25–35 for 1080p, lower for lower resolutions, since a
+  DVD is enlarged several times to fill a screen and its flaws with it. At 30
+  a DVD's fine detail smeared and its quality pumped in playback; 24 holds it,
+  and below that the encode mostly reproduces MPEG-2's own blocks. A Blu-ray
+  gains less from a lower CRF and costs less for it. The preset carries the
+  Blu-ray value and `HB_ARGS_DVD` overrides it with `--quality 24`, which
+  HandBrakeCLI applies over the preset, so one preset serves both.
+- **Tune and psycho-visual options are HandBrake's own.** HandBrake 1.11.2's
+  built-in SVT-AV1 presets (*HQ 2160p60 4K AV1 Surround*, *Matroska/AV1 MKV
+  2160p60 4K* and the rest) set tune `psnr` with these options, added by
+  HandBrake PR #7286 once SVT-AV1 3.2 fixed the artefacts quantisation
+  matrices caused. They are the SVT-AV1 features meant for perceived quality
+  (each from `Docs/Parameters.md` unless named):
+  - `enable-variance-boost=1` raises the quality of low-variance blocks, which
+    otherwise blur in *"clouds, skin, and delicate textures"* and in *"night,
+    foggy, and overexposed shots"* (`Docs/Appendix-Variance-Boost.md`);
+  - `enable-qm=1` weights quantisation across frequencies, as other modern
+    encoders do;
+  - `ac-bias=1` biases decisions towards keeping high-frequency detail, which
+    *"helps with texture preservation and film grain retention"*;
+  - `tf-strength=1`, down from 3, weakens the temporal filter that smooths
+    detail on reference frames;
+  - `qp-scale-compress-strength=1` evens quality between neighbouring frames;
+  - `sharpness=1` biases slightly towards sharper output;
+  - `keyint=10s`, see *Keyframes*.
+
+  On SVT-AV1's defaults instead (tune `vq`, none of the options), a DVD at CRF
+  30 played visibly worse: *Field of Dreams*' fine detail smeared and its
+  quality pumped from frame to frame, which a still frame doesn't show. The
+  tuning steadied that at the same size, and is larger than the defaults on
+  dark and grainy sources, where it keeps what they lose.
+  `todos/handbrake-preset.evidence.md` has the measurements.
 - **No film grain synthesis.** SVT-AV1 can remove grain before encoding and
   re-create it at playback from a small model, which its maintainers say
   *"can greatly improve efficiency while retaining visual quality and
@@ -101,11 +116,10 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
   targeted, nor does it constrain the encoder to run on a certain number of
   logical processors"* (`Docs/Parameters.md`). CPUs 1–5 run about 80% busy
   during an encode, so level 3 nearly fills the five CPUs the job is given.
-- **Keyframes.** HandBrake sets none of SVT-AV1's GOP options, so a keyframe
-  falls about every 5 s (SVT-AV1's `keyint` default), plus one at each chapter
+- **Keyframes** fall every 10 s (`keyint=10s`, as HandBrake's own presets
+  have it, against SVT-AV1's default of about 5 s), plus one at each chapter
   start, which HandBrake forces in CRF mode (`force_key_frames` in
-  `libhb/encsvtav1.c`). HandBrake's own presets use 10 s. Either is fine for
-  seeking.
+  `libhb/encsvtav1.c`). Either is fine for seeking.
 
 ## Frame rate and interlacing
 
@@ -294,7 +308,8 @@ subtitles, chapters and tags.
 
 ## Arguments beside the preset
 
-`HB_ARGS_DVD` and `HB_ARGS_BD` pass HandBrakeCLI two options of their own:
+`HB_ARGS_DVD` and `HB_ARGS_BD` pass HandBrakeCLI options of their own, and
+`HB_ARGS_DVD` one more, `--quality 24` (*Video encoder*):
 
 - `--preset-import-file /etc/arm/config/vulcanus-handbrake-preset.json`, which
   loads the preset; ARM adds `--preset vulcanus-handbrake-preset` from

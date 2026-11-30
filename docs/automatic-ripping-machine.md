@@ -452,7 +452,8 @@ The same check applies by hand to a backup older than the record.
 HandBrake transcodes from the raw copy every title longer than `MINLENGTH` (420 seconds / 7 minutes) into standalone MKV files in `COMPLETED_PATH` (`/root/video/completed/<type>/<Title (Year)>/`).
 
 Every transcode uses the custom preset `vulcanus-handbrake-preset`: SVT-AV1
-10-bit at CRF 30 and preset 4, Opus audio, every subtitle track, in MKV.
+10-bit at preset 4 with HandBrake's own AV1 tuning, CRF 24 for DVDs and 26 for
+Blu-rays, every audio track as Opus, every subtitle track, in MKV.
 [handbrake-preset.md](handbrake-preset.md) explains each of its settings, the
 accepted practice for each, and where it departs.
 

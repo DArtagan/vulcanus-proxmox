@@ -20,65 +20,30 @@ None of it is decided. The measurements are in
 Every disc's raw copy is kept beside its film (reelbarrow's design), so any
 change can be applied to titles already transcoded.
 
-## Proposed changes, most effect first
+## The changes
 
-**1. Audio** is decided and in the branch (*Decided*). What is left of it is
-confirming it on a disc ripped after deploying (*Done when*).
+All six are decided and in the branch (*Decided*); what is left is confirming
+them on discs ripped after deploying (*Done when*). The measurements are in the
+evidence's *video test encodes*, and the clips Will watched in this checkout's
+`captures/video-test/viewing/`.
 
-**2. Video: HandBrake's own SVT-AV1 tuning.** HandBrake 1.11.2's built-in AV1
-presets add
-`enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s`
-with tune `psnr`; this preset has `lp=3` and, after import, tune `vq`
-(*Video encoder* in the doc). **Measured** on nine kinds of source (*video
-test encodes* in the evidence): at the same VMAF its files are 17–23% smaller
-on animation and the clean film DVD, about the same on four, and 7–20% larger
-on the grainy DVD, the TV DVD and the dark Blu-ray. At CRF 30 it is 1–90%
-larger, the dark Blu-ray most, and encodes 28% slower. Its `vq`-tune form
-costs far more for nothing, and is out. What VMAF can't say is whether
-variance boost's work in dark and flat areas, which is what it is for, is
-visible: *The Batman*'s clips in `captures/video-test/viewing/` (`2-tuning--`)
-are for that. **For Will:** keep the current tuning, or take HandBrake's at
-CRF 30, or at CRF 32–34 to hold sizes.
+1. **Audio**: every track once, as Opus in its own layout, from each Blu-ray
+   lossless track rather than its core.
+2. **Video: HandBrake's own SVT-AV1 tuning**, tune `psnr` with
+   `enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s`.
+3. **Video: CRF 24 for DVDs, 26 for Blu-rays**, from 30 for both.
+4. **Film grain synthesis stays off.** It saved 0–2% on the DVDs (11% on the
+   animated Blu-ray) at 3.9 times the encoding time, and looked the same.
+5. **Detelecine stays off.** On job 34 it removed the duplicate frames but left
+   seven times as many combed; on the interlaced concert DVD it dropped one
+   frame in five. Neither difference was visible.
+6. **The preset file**, re-exported from HandBrake 1.11.2 as format 72, the
+   unused manual crop values zeroed. The job HandBrake builds from it was
+   identical to the old file's.
 
-**3. Video: quality by source.** CRF 30 is near the lower-quality end of
-HandBrake's SVT-AV1 range for DVDs (RF 22–32) and mid-range for 1080p (25–35);
-*Downton Abbey*'s 1080p picture came out at 0.81 Mb/s. `HB_PRESET_DVD` and
-`HB_PRESET_BD` can name different presets, so a DVD preset at a lower CRF costs
-one more preset in the ConfigMap. **Measured:** from CRF 30 to 26 a DVD's video
-grows 32–45% (film DVD 333 to 489 MB an hour) for about +1 VMAF; a Blu-ray's
-22–27% for about +0.5. A 2 h DVD at CRF 26 is about 1 GB of video. The
-`3-crf--` clips are for watching each pair on the largest screen they'll be
-seen on. **For Will:** keep 30 for both, or a DVD preset at 26 or 28.
-
-**4. Video: film grain synthesis.** `film-grain=8` suits live action with
-normal grain (SVT-AV1's advice) and shrinks grainy films most, but would put
-grain on animation, which gets 4. One preset can't tell them apart.
-**Measured:** it saves next to nothing here. `film-grain=8` alone, as SVT-AV1
-4.1 defaults its denoising off, changes no source's size by more than 2%; with
-`film-grain-denoise=1` the grainy DVD (*Pale Rider*) saves 2% and the animated
-Blu-ray 11%, and encoding is 3.9 times slower. DVDs' grain is mostly lost to
-MPEG-2 already. **Proposed: leave it off.** The `4-grain--` clips are there if
-you want to see it.
-
-**5. Frame rate: hard-telecined DVDs.** Job 34's transcode is 29.97 fps
-with decombed frames where the source has a pulldown pattern (*Frame rate and
-interlacing* in the doc). Turning `PictureDetelecine` on helps such discs and
-can harm truly interlaced ones (concert and TV discs). **Measured:** on job 34
-it removes the duplicate fifth of the frames (1,816 to 1,485, 23% smaller) but
-leaves 158 frames combed against 23 now, the pattern not being clean. On the
-concert DVD, true 60-field video, it drops one frame in five, which judders.
-On soft-telecined DVDs it does nothing. **Proposed: leave it off**, as
-HandBrake's own presets do; the `5-detelecine--` clips show both discs.
-
-**6. The preset file itself.**
-
-- **Done in the branch:** re-exported from HandBrake 1.11.2 as format 72, the
-  unused manual crop values zeroed. The job HandBrake builds from it is
-  identical to the old file's.
-
-**Not proposed:** the clean-up filters, crop, pixel aspect, container,
-chapters, subtitles and `lp=3` are as good practice has them (the doc says why
-for each).
+**Not changed:** the clean-up filters, crop, pixel aspect, container,
+chapters, subtitles, preset 4 and `lp=3` are as good practice has them (the doc
+says why for each).
 
 ## Decided
 
@@ -116,6 +81,31 @@ for each).
     gets stereo's rate a channel, raised from 64 (Will, 2026-11-30: *"yes
     please, make the change to raise mono's bit rate"*); the mono tracks here
     are old films' dubs and secondary tracks.
+- **Video** (2026-11-30), after Will watched the clips:
+  - **HandBrake's own SVT-AV1 tuning.** Will: *"Let's use Handbrake's
+    tuning."* On *Field of Dreams* at CRF 30, SVT-AV1's defaults were
+    *"almost unwatchably bad"* in playback, though stills of the same frames
+    looked alike: VMAF's frame-to-frame swing was 1.5 times the tuning's.
+  - **CRF 24 for DVDs.** Will: *"24 was better than 26. 22 is better yet.
+    22->20 is possible to notice, but effectively not worth while. Field of
+    Dreams is the extreme case though, and returns would be much less
+    pronounced between 24->22 for other films."* Then: *"DVD: CRF 24"*. About
+    1.6 GB for a typical two-hour DVD, from 1.3 GB: video 1.1 GB (0.85–1.45 by
+    kind of film), audio 0.5 GB.
+  - **CRF 26 for Blu-rays.** Will: *"Let's do 26 for blu-ray."* Video about
+    1.6 GB for a two-hour Blu-ray (1.5–2.1), from 1.0 GB. Its audio is set by
+    its track count: about 0.8 GB for *Dredd*'s three, 1.3 GB for *A New
+    Era*'s five, so 2.5–3 GB in all.
+  - **One preset.** It carries the Blu-ray CRF, and `HB_ARGS_DVD` passes
+    `--quality 24`, which HandBrakeCLI applies over the preset: checked in
+    ARM's argument order, the job reads quality 24 for a DVD and 26 for a
+    Blu-ray, the tuning in both.
+  - **Film grain off.** Will: *"Great, keeping film grain off."*
+  - **Detelecine off.** Will: *"Okay, we'll leave it off - per the
+    default."*
+  - **Preset 4 stays.** Encoding is SVT-AV1 preset 4, *HQ*'s; the tuning and
+    the lower CRFs make a Blu-ray about a quarter slower to encode, a DVD a
+    fifth.
 
 ## Open questions
 
@@ -150,8 +140,10 @@ is watched on. Then `kubectl cp` the clips off to watch them.
 
 ## Done when
 
-The changes Will chooses are in the ConfigMap, ARM has restarted, and a disc
-ripped after shows them in its transcode, measured with ffprobe on the share:
-for the audio, a Blu-ray with a TrueHD or DTS-HD track whose transcode's first
-track is that track's 7.1 or 5.1, no core beside it, and every stereo track at
+The changes Will chooses are in the ConfigMap, ARM has restarted, and discs
+ripped after show them in their transcodes, measured with ffprobe on the share
+and in the job's HandBrake log (`json job:`): a DVD encoded at quality 24 and a
+Blu-ray at 26, both with tune `psnr` and HandBrake's options; and for the
+audio, a Blu-ray with a TrueHD or DTS-HD track whose transcode's first track
+is that track's 7.1 or 5.1, no core beside it, and every stereo track at
 192 kb/s. `docs/handbrake-preset.md` is updated to match and this spec deleted.
