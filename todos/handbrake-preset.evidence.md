@@ -436,6 +436,30 @@ with the keys import adds written down, and `MetadataPassthrough` and
 crop values set to 0, is identical, key for key, to the one built from the
 format-53 file.
 
+## 2026-11-30: the first production rip, job 105
+
+Deployed as `067d525c` (pod from 18:12 UTC; Flux's next reconcile at 18:21
+did not roll it again). 13 `applied` lines, no `cannot apply`, no
+`handbrake-version:` line (image and preset both HandBrake 1.11.2).
+
+*Shrek the Third* (DVD, `SHREK_THE_THIRD`), 18:23–20:25 UTC: backup to 18:46,
+five titles transcoded, the film (title 3, 92.7 min) from 19:06 to 20:03, at
+an average 39.4 fps. Its HandBrake job: quality 24, tune `psnr`, preset 4,
+HandBrake's options; audio as ARM's edit named it, tracks 1–4 at 320, 192,
+320, 192 kb/s, *Surround 5.1*, *Stereo*, *Surround 5.1*, *Stereo*.
+
+Against job 28's transcode of the same disc under the old preset (ffprobe
+packet sizes, `completed/movies/`):
+
+| | old preset | new |
+|---|---|---|
+| file | 1,035 MB | 1,134 MB |
+| video | 299 MB | 469 MB (+57%) |
+| audio | 718 MB in 5 tracks: English stereo downmix (default, titled *Surround 5.1*), English 5.1, English stereo, French stereo downmix of its 5.1 (titled *Surround 5.1*), Spanish stereo | 648 MB in 4: English 5.1 (default), English stereo, French 5.1, Spanish stereo |
+| frame rate | 23.976 | 23.976 |
+
+The extras grew 16–34% (110 to 148 MB the largest step).
+
 ## Sources read
 
 - SVT-AV1 v4.1.0 `Docs/Parameters.md`, `Docs/CommonQuestions.md`,
