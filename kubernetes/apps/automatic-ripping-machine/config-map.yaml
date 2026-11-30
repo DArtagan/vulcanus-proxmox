@@ -1339,7 +1339,7 @@ data:
                 "PictureTopCrop": 0,
                 "PictureUseMaximumSize": true,
                 "PictureWidth": 7680,
-                "PresetDescription": "AV1 10-bit video (SVT-AV1 preset 4, CRF 30), same resolution and fps as source, every audio track as Opus in its own layout up to 7.1, mkv container, all subtitles",
+                "PresetDescription": "AV1 10-bit video (SVT-AV1 preset 4, HandBrake's AV1 tuning, CRF 26; DVDs 24 from ARM's arguments), same resolution and fps as source, every audio track as Opus in its own layout up to 7.1, mkv container, all subtitles",
                 "PresetDisabled": false,
                 "PresetName": "vulcanus-handbrake-preset",
                 "ReviewedWithHandBrake": "1.11.2",

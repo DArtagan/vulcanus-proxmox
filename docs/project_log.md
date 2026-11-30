@@ -17,6 +17,10 @@ oldest first — closing and reopening a review at a phase boundary is not a new
 project, so it gets no entry of its own. Entries with no review link predate the
 workflow. Sub-bullets carry whatever does not fit the one-line shape.
 
+- handbrake-preset (2026-11-30): Reviewed ARM's HandBrake preset setting by setting and rebuilt it: HandBrake's own SVT-AV1 tuning, CRF 24 for DVDs and 26 for Blu-rays, and every audio track once as Opus in its own layout, a Blu-ray's from its lossless track, set per title by an edit to ARM. A tripwire says when ARM's image brings a HandBrake the preset wasn't reviewed against. See [handbrake-preset.md](handbrake-preset.md). [PR #44](https://github.com/DArtagan/vulcanus-proxmox/pull/44)
+  - The audio edit works around a HandBrake regression nobody had reported: with every track selected, a lossless track's core is kept ahead of it. The issue and a tested fix are drafted in the repository root's `captures/handbrake-upstream/`, unposted; `todos/README.md` watches for it, under *Watching upstream*.
+  - Ten raw copies were found missing stream files. Whether to re-rip them is left to reelbarrow's `superseded-sources` and `library-conformance`.
+
 - transcode-cpu-contention (2026-11-09): Stopped ARM's transcodes from starving worker-1's other tenants, by running each job off CPU 0 instead of under a CPU quota, holding SVT-AV1's parallelism at 3, and giving worker-1 six vCPUs at half the default host CPU weight. See [automatic-ripping-machine.md](automatic-ripping-machine.md). [PR #36](https://github.com/DArtagan/vulcanus-proxmox/pull/36)
   - What raised the plugin's CPU wait by about a quarter from 2026-11-01 was never found; the change removes the mechanism it acted through.
 - dump-stream-truncation (2026-11-08): Stopped about one streamed database dump in forty reaching the restic repository short with no error, by sleeping 60 s after every backup command's last write to outlast kubernetes#142376, and taught the restore steps to check a dump is whole before loading it. See [backups.md](backups.md). [PR #33](https://github.com/DArtagan/vulcanus-proxmox/pull/33)

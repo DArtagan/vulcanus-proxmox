@@ -13,6 +13,9 @@ A core and its lossless track are one stream, and HandBrake gives the core an
 id whose low 16 bits are the stream's (`libhb/bd.c`). Its JSON scan leaves ids
 out; its log has them, one line a track in the JSON's order, which a scan of
 every raw copy here (2,146 Blu-ray titles) bore out without exception.
+
+`audio_track_arguments` is what the edit to `build_handbrake_command` calls;
+the `_arm_` functions are this module's own. ARM defines no name it shares.
 """
 
 import json as _arm_json
@@ -28,7 +31,7 @@ _ARM_LOSSLESS = (0x40000, 0x2000000)
 _ARM_BD_TITLE = 1
 
 
-def _arm_audio_arguments(srcpath: str, title: int | str) -> str:
+def audio_track_arguments(srcpath: str, title: int | str) -> str:
     """HandBrake's audio options for one title, or "" to leave the preset's.
 
     ARM keeps a track's number as a string.

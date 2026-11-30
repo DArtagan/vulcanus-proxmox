@@ -196,7 +196,7 @@ EDITS = [
             "    if track_number is not None:\n"
             "        # _arm_source_patch audio-tracks-args\n"
             '        cmd += f"-t {track_number} "\n'
-            "        cmd += _arm_audio_arguments(srcpath, track_number)\n"
+            "        cmd += audio_track_arguments(srcpath, track_number)\n"
         ),
     ),
     (
