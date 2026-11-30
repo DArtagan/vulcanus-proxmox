@@ -112,6 +112,13 @@ it is new; it is small, and mini-nas is about to start running AI agents.
 
 ## Waiting on evidence
 
+**[transcode-first-checks.md](transcode-first-checks.md) — confirm the new preset on what hasn't happened yet**
+The first Blu-ray with TrueHD or DTS-HD audio ripped under the new preset,
+whose first track should come from the lossless track with no core beside it;
+and the first AV1 play on a client that can't decode it, the Capsule II or a
+browser, which Plex re-encodes on worker-0's CPU. Each is a read-only check of
+the job's logs or Plex's, once it happens.
+
 **[generic-device-plugin-gomaxprocs.md](generic-device-plugin-gomaxprocs.md) — does the plugin still need its GOMAXPROCS pin?**
 The plugin's degradation was its memory limit, and the pin's demonstrated effect
 is lowering resident memory. With 64Mi of headroom it may be unnecessary.
