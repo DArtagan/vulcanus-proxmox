@@ -14,11 +14,20 @@ where this preset departs from it. How ARM runs the encode (one at a time, on
 CPUs 1–5 of `piraeus-worker-1`) is in
 [automatic-ripping-machine.md](automatic-ripping-machine.md).
 
-What a transcode holds under it, for typical two-hour films: a DVD about
-1.6 GB, 1.1 GB of it video; a Blu-ray about 2.5–3 GB, 1.6 GB of it video and
-the rest its audio, which grows with its tracks. The raw copy of every disc is
-kept beside its film, so any change can be applied to past titles by
-transcoding again.
+| setting | value | notes |
+|---|---|---|
+| Video codec | AV1, SVT-AV1 10-bit | royalty-free; 10-bit for smoother gradients even from 8-bit discs |
+| Encoder tuning | HandBrake 1.11.2's own AV1 tuning: tune `psnr`, variance boost, quantisation matrices, `ac-bias`, `tf-strength` 1, `qp-scale-compress-strength` 1, `sharpness` 1 | keeps texture, flat areas and dark scenes, and steadies quality from frame to frame (*Video encoder*) |
+| Quality | CRF 24 for DVDs, 26 for Blu-rays (constant quality) | a DVD is enlarged several times to fill a screen, so it gets the lower number |
+| Encoder preset | 4 (SVT-AV1's scale: 0 slowest, 13 fastest) | quality-focused; hours per film |
+| Frame rate | the source's, variable; decomb on combed frames only | detelecine and film grain synthesis off |
+| Audio | every track once, as Opus in its own layout up to 7.1: 96 kb/s mono, 192 stereo, 320 for 5.1, 384 for 7.1 | a Blu-ray's TrueHD or DTS-HD track is the source, not its lossy core; no stereo downmix; the first track is the default (*Audio*) |
+| Subtitles | every track, soft | default flags cleared, so subtitles stay off until chosen |
+| Container | MKV | chapters and metadata kept |
+| Typical two-hour film | DVD about 1.6 GB (1.1 GB video); Blu-ray about 2.5–3 GB (1.6 GB video) | a Blu-ray's audio grows with its tracks, each from its lossless source |
+
+The raw copy of every disc is kept beside its film, so any change can be
+applied to past titles by transcoding again.
 
 ## The file and the HandBrake that runs it
 
@@ -99,8 +108,29 @@ filed, so what matters is the kind of material, not the titles. A test needs:
 - **Encoding speed**, from single encodes on five CPUs, as ARM has, and memory,
   against ARM's 8 GiB limit.
 
-`todos/handbrake-preset.evidence.md`, while it exists, and this project's
-commit history have what each setting measured.
+What to measure again after a HandBrake or SVT-AV1 upgrade, as the encoder's
+behaviour under them can move:
+
+- **HandBrake's tuning against SVT-AV1's defaults**, at the same CRF. Here:
+  17–23% smaller at equal VMAF on animation and a clean film DVD, the same on
+  four kinds, 7–20% larger on grainy, TV and dark sources, a quarter slower,
+  and steadier from frame to frame on every kind.
+- **The CRF curve**: 20 to 32 in steps of 2, for size and VMAF, with HandBrake's
+  tuning. From 30 to 24 a DVD's video grew 1.4–1.9 times for +1.0 to +1.5
+  VMAF; from 30 to 26 a Blu-ray's grew 1.14–1.22 times for +0.3 to +0.4.
+- **Film grain synthesis**, `film-grain` 4 and 8 with `film-grain-denoise=1`:
+  0–2% smaller on DVDs, 11% on animated Blu-ray, 3.9 times slower.
+- **Detelecine** on a hard-telecined DVD and an interlaced one: duplicate frames
+  removed against combed frames left, and frames dropped from true interlace.
+- **The options left at SVT-AV1's defaults** (*Video encoder*):
+  `luminance-qp-bias` 25, `qm-min` 4 and `tile-columns=1`, each on top of the
+  current settings.
+
+Reference sizes, video only, MB an hour, under the current settings (CRF 24
+DVD, 26 Blu-ray): film DVD 621, grainy DVD 1,015, animated DVD 368, TV DVD 718,
+hard-telecined DVD 1,368, concert DVD 790; clean Blu-ray 271, dark Blu-ray 245,
+animated Blu-ray 721. They are one-minute cuts of the hard parts, so larger
+than whole films run.
 
 ## Video encoder and rate control
 

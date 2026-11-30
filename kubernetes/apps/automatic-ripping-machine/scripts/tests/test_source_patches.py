@@ -151,10 +151,16 @@ class Patching(unittest.TestCase):
         self.assertLess(
             order.index("duplicate-titles-code"), order.index("duplicate-titles-scan")
         )
+        self.assertLess(
+            order.index("audio-tracks-code"), order.index("audio-tracks-args")
+        )
         makemkv = (self.p.ripper / "makemkv.py").read_text()
         self.assertIn("\ndef _arm_backup_dvd(", makemkv)
         handbrake = (self.p.ripper / "handbrake.py").read_text()
         self.assertIn("\ndef _arm_duplicate_titles(", handbrake)
+        # The edit calls the module by its public name; the rest is private.
+        self.assertIn("\ndef audio_track_arguments(", handbrake)
+        self.assertIn("cmd += audio_track_arguments(srcpath, track_number)", handbrake)
         self.assertIn("\ndef _arm_save_raw_copy(", self.p.utils.read_text())
 
     def test_a_restart_applies_nothing_again(self) -> None:

@@ -78,7 +78,7 @@ class Base(unittest.TestCase):
         scan = SCANS[name]
         self.fake = FakeHandBrake(scan, **fake)
         title = scan["titles"][0]["Index"]
-        return options(load(self.fake)["_arm_audio_arguments"]("/raw", str(title)))
+        return options(load(self.fake)["audio_track_arguments"]("/raw", str(title)))
 
 
 class Cores(Base):
@@ -131,7 +131,7 @@ class Linking(Base):
         scan = json.loads(json.dumps(SCANS["dredd"]))
         scan["titles"][0]["AudioList"][0]["LanguageCode"] = "fra"
         self.fake = FakeHandBrake(scan)
-        args = options(load(self.fake)["_arm_audio_arguments"]("/raw", "48"))
+        args = options(load(self.fake)["audio_track_arguments"]("/raw", "48"))
         self.assertEqual(args["--audio"], ["1", "2", "3", "4"])
 
     def test_a_track_the_scan_removed_is_not_counted(self) -> None:
@@ -155,11 +155,11 @@ class LeftToThePreset(Base):
 
     def test_no_scan(self) -> None:
         self.fake = FakeHandBrake(None)
-        self.assertEqual(load(self.fake)["_arm_audio_arguments"]("/raw", "48"), "")
+        self.assertEqual(load(self.fake)["audio_track_arguments"]("/raw", "48"), "")
 
     def test_a_scan_of_another_title(self) -> None:
         self.fake = FakeHandBrake(SCANS["dredd"])
-        self.assertEqual(load(self.fake)["_arm_audio_arguments"]("/raw", "47"), "")
+        self.assertEqual(load(self.fake)["audio_track_arguments"]("/raw", "47"), "")
 
     def test_a_scan_that_fails_to_run(self) -> None:
         ns = load(FakeHandBrake(SCANS["dredd"]))
@@ -169,7 +169,7 @@ class LeftToThePreset(Base):
             raise FileNotFoundError(missing)
 
         ns["subprocess"] = types.SimpleNamespace(run=fails)
-        self.assertEqual(ns["_arm_audio_arguments"]("/raw", "48"), "")
+        self.assertEqual(ns["audio_track_arguments"]("/raw", "48"), "")
 
 
 class Encoding(Base):
@@ -186,14 +186,14 @@ class Encoding(Base):
         scan = json.loads(json.dumps(SCANS["cowboy-bebop"]))
         scan["titles"][0]["AudioList"][1]["ChannelCount"] = 1
         self.fake = FakeHandBrake(scan)
-        args = options(load(self.fake)["_arm_audio_arguments"]("/raw", "1"))
+        args = options(load(self.fake)["audio_track_arguments"]("/raw", "1"))
         self.assertEqual(args["--ab"], ["192", "96"])
 
     def test_more_than_eight_channels_is_encoded_as_7_1(self) -> None:
         scan = json.loads(json.dumps(SCANS["cowboy-bebop"]))
         scan["titles"][0]["AudioList"][0]["ChannelCount"] = 10
         self.fake = FakeHandBrake(scan)
-        args = options(load(self.fake)["_arm_audio_arguments"]("/raw", "1"))
+        args = options(load(self.fake)["audio_track_arguments"]("/raw", "1"))
         self.assertEqual((args["--ab"][0], args["--aname"][0]), ("384", "Surround 7.1"))
 
     def test_every_track_is_opus_up_to_7_1(self) -> None:
@@ -217,7 +217,7 @@ class Command(unittest.TestCase):
         logging.disable(logging.CRITICAL)
         self.addCleanup(logging.disable, logging.NOTSET)
         ns = load(FakeHandBrake(SCANS["dredd"]))
-        arguments = ns["_arm_audio_arguments"]("/raw", "48")
+        arguments = ns["audio_track_arguments"]("/raw", "48")
         echoed = subprocess.run(  # noqa: S602 - as ARM runs HandBrake
             f"printf '%s\\n' {arguments}",
             shell=True,
