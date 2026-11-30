@@ -364,6 +364,37 @@ outputs:
 Detelecine's VMAF is not comparable (34–61), as its frames no longer line up
 with the reference's.
 
+HandBrake's tuning at lower CRFs (`matrix3.jsonl`), MB an hour, VMAF, and the
+mean frame-to-frame change in VMAF, which a still frame can't show and playback
+does:
+
+| source | CRF 20 | 22 | 24 | 26 | 28 | 30 | 32 |
+|---|---|---|---|---|---|---|---|
+| film DVD | 841 97.0 0.78 | 720 96.7 0.80 | 621 96.3 0.82 | 486 95.8 0.85 | 395 95.3 0.87 | 329 94.9 0.88 | 263 94.3 0.92 |
+| grainy DVD | 1275 99.2 0.28 | 1145 99.0 0.33 | 1015 98.8 0.39 | 835 98.5 0.56 | 697 98.0 0.71 | 592 97.5 0.86 | 483 96.8 1.13 |
+| animated DVD | 432 96.2 0.50 | 397 96.0 0.50 | 368 95.8 0.50 | 327 95.4 0.53 | 294 95.0 0.57 | 268 94.6 0.61 | 238 94.0 0.71 |
+| TV DVD | 947 97.2 0.76 | 823 97.0 0.80 | 718 96.8 0.84 | 592 96.5 0.95 | 500 96.1 1.03 | 428 95.8 1.08 | 357 95.4 1.22 |
+| telecined DVD | 1729 95.8 2.54 | 1534 95.6 2.58 | 1368 95.3 2.66 | 1098 94.8 2.76 | 899 94.4 2.88 | 752 93.9 2.95 | 592 93.3 3.05 |
+| concert DVD | 972 95.2 2.57 | 873 95.0 2.58 | 790 94.8 2.58 | 676 94.5 2.59 | 592 94.2 2.58 | 526 93.8 2.57 | 451 93.3 2.58 |
+| clean BD | 350 97.7 0.33 | 321 97.6 0.33 | 298 97.5 0.33 | 271 97.3 0.35 | 251 97.2 0.36 | 236 97.0 0.37 | 215 96.8 0.41 |
+| dark BD | 340 92.1 0.63 | 301 91.9 0.64 | 273 91.8 0.65 | 245 91.6 0.65 | 228 91.4 0.67 | 214 91.3 0.68 | 197 91.1 0.69 |
+| animated BD | 1048 94.6 0.61 | 930 94.4 0.63 | 840 94.3 0.63 | 721 94.1 0.65 | 648 93.9 0.67 | 590 93.7 0.67 | 520 93.5 0.70 |
+
+At CRF 30, SVT-AV1's defaults swung 1.34 on the film DVD and 1.48 on the grainy
+one, against the tuning's 0.88 and 0.86 at about the same size.
+
+Whole films, for sizes: ARM's feature transcodes over an hour in `completed/`,
+one copy a film (`library-rates.tsv`), 28 DVDs at a median 292 MB an hour of
+video and 346 of audio, 10 Blu-ray titles at 505 and 305. Scaled by the test
+sources' size ratios, a typical two-hour DVD's video goes from 0.58 GB to
+1.10 GB at CRF 24 (0.84–1.43 by kind), a Blu-ray's from 1.01 GB to 1.64 GB at
+CRF 26 (1.52–2.10). Audio under the new rules, from the raw copies' tracks: a
+DVD's median 0.52 GB for two hours, from 0.69.
+
+Single encodes on five CPUs here, before and after HandBrake's tuning and the
+new CRF: the film DVD cut 185 to 148 fps (−20%), the clean Blu-ray cut 65 to
+50 fps (−24%). Peak memory on the Blu-ray was 2.05 GiB either way.
+
 Re-exported from HandBrake 1.11.2 (`--preset-export`), the preset is format 72
 with the keys import adds written down, and `MetadataPassthrough` and
 `VideoQSVDecode` gone. The job HandBrake builds from it, with the unused manual
