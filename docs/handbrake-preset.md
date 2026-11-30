@@ -4,15 +4,21 @@ ARM transcodes every title it keeps with one custom HandBrake preset,
 `vulcanus-handbrake-preset`. It is the JSON file `vulcanus-handbrake-preset.json`
 in ARM's ConfigMap (`kubernetes/apps/automatic-ripping-machine/config-map.yaml`),
 loaded for DVDs and Blu-rays alike by `--preset-import-file` in `HB_ARGS_DVD`
-and `HB_ARGS_BD`. This page explains every setting in it, grouped by what the
+and `HB_ARGS_BD`. Three things sit beside it and change what it produces: DVDs
+get a lower CRF from `HB_ARGS_DVD` (*Video encoder*), every title's audio
+tracks are chosen and set by an edit to ARM (*Audio tracks named per title*),
+and subtitle flags are cleared (*Arguments beside the preset*). This page
+explains every setting in the preset and those three, grouped by what the
 group is for: what the setting does, what is considered good practice, and
 where this preset departs from it. How ARM runs the encode (one at a time, on
 CPUs 1–5 of `piraeus-worker-1`) is in
 [automatic-ripping-machine.md](automatic-ripping-machine.md).
 
-Changes under consideration are [`todos/handbrake-preset.md`](../todos/handbrake-preset.md)'s.
-The raw copy of every disc is kept beside its film, so any change can be applied
-to past titles by transcoding again.
+What a transcode holds under it, for typical two-hour films: a DVD about
+1.6 GB, 1.1 GB of it video; a Blu-ray about 2.5–3 GB, 1.6 GB of it video and
+the rest its audio, which grows with its tracks. The raw copy of every disc is
+kept beside its film, so any change can be applied to past titles by
+transcoding again.
 
 ## The file and the HandBrake that runs it
 
@@ -170,9 +176,13 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
   re-create it at playback from a small model, which its maintainers say
   *"can greatly improve efficiency while retaining visual quality and
   character"*: about `film-grain=8` for live action with normal grain, 10–15 for
-  noisy sources, 4 for hand-drawn animation (`Docs/CommonQuestions.md`). It
-  is off by default because it suits only grainy sources, and one preset here
-  serves animation and live action alike.
+  noisy sources, 4 for hand-drawn animation (`Docs/CommonQuestions.md`). Here
+  it buys nothing worth having. A DVD's grain is mostly gone in its MPEG-2
+  already, so `film-grain` with SVT-AV1 4.1's default of no denoising changed
+  no test source's size by more than 2%; with `film-grain-denoise=1` the
+  grainy DVD shrank 2% and the animated Blu-ray 11%, at 3.9 times the
+  encoding time, and on or off looked the same. One preset also serves
+  animation and live action, which want different strengths.
 - **`lp=3`** is SVT-AV1's *level of parallelism* (0–6, 0 choosing from the
   core count). It sets how many threads and pictures in flight the encoder
   uses, and so its memory; it *"does not indicate the number of threads
@@ -183,6 +193,19 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
   have it, against SVT-AV1's default of about 5 s), plus one at each chapter
   start, which HandBrake forces in CRF mode (`force_key_frames` in
   `libhb/encsvtav1.c`). Either is fine for seeking.
+- **Left at SVT-AV1's defaults, after measuring** three options the AV1
+  community recommends beyond HandBrake's tuning (the JET encoding guide; the
+  Codec Wiki's SVT-AV1 parameter study):
+  - `luminance-qp-bias`, more bits for dark frames: at 25 its gain was what a
+    lower CRF gives at the same size, dark frames included.
+  - `qm-min` 4, against the default 8, lets the quantisation matrices tilt
+    further against fine detail: files 0.4–7.1% smaller at the same VMAF, no
+    change in encoding or decoding speed, and a possible cost in fine texture
+    that VMAF doesn't see, which nobody has yet looked for by eye.
+  - `tile-columns=1` splits each frame for parallel software decoding: 22%
+    faster on four decoding threads, no faster on one or two, for 0.2–1.2%
+    larger files. No client here decodes AV1 in software but Plex's server,
+    when it re-encodes, where decoding is a small part of the work.
 
 ## Frame rate and interlacing
 
@@ -197,6 +220,7 @@ what to do about interlaced or telecined DVD video.
 | `PictureCombDetectPreset` | `default` | finds frames that show combing |
 | `PictureDeinterlaceFilter` | `decomb` | deinterlaces the frames comb detection marks, and only those |
 | `PictureDeinterlacePreset` | `default` | decomb's balanced mode |
+| `PictureCombDetectCustom`, `PictureDeinterlaceCustom`, `PictureDetelecineCustom` | empty | read only when their filter's preset is `custom` |
 
 **Good practice:** *Same as source* with variable frame rate makes the output
 *"an exact copy of your Source frame rate. No frame rate conversion is
@@ -206,19 +230,21 @@ matters for a 120 fps phone clip, not a disc. Decomb with comb detection is the
 built-ins' choice too: it leaves progressive frames alone and repairs only
 combed ones.
 
-**Where this preset departs:** a film on an NTSC DVD is usually 23.976 fps
+**Hard telecine is left as it is.** A film on an NTSC DVD is usually 23.976 fps
 pictures turned into 29.97 fps video by 3:2 pulldown, either signalled by flags
 (*soft* telecine) or baked into the video (*hard* telecine). HandBrake's decoder
 undoes soft telecine by itself, which is why Pale Rider's, Field of Dreams' and
 Shrek the Third's transcodes come out at 23.976. Hard telecine needs
 `PictureDetelecine`. Without it, decomb deinterlaces the mixed frames, and the
-output stays at 29.97, a fifth of its frames duplicates. HandBrake's built-in
-presets all leave Detelecine off too. Detelecining video that is truly
-interlaced does harm, and one preset can't know which a disc holds. Job 34 (*Monte
-Carlo or Bust!*) is one such disc: its transcode is 29.97 fps, and ffmpeg's
-`idet` finds 18–26% of its source frames repeating a field and 70–80% combed.
-That is a pulldown pattern, though not a clean one, so whether Detelecine
-improves it needs a test encode.
+output stays at 29.97, a fifth of its frames duplicates. Detelecine stays off,
+as in all of HandBrake's built-in presets:
+
+- On job 34 (*Monte Carlo or Bust!*), whose pulldown isn't clean, it removed
+  the duplicate fifth of the frames but left seven times as many combed ones.
+- On truly interlaced video, a concert DVD, it dropped one frame in five,
+  which judders.
+- One preset can't know which a disc holds, and in playback the difference on
+  job 34 wasn't visible.
 
 ## Dimensions
 
@@ -230,6 +256,7 @@ How the picture is cropped and whether it is scaled.
 | `PictureAutoCrop` | `true` | older key for the same |
 | `PictureTopCrop`, `PictureBottomCrop`, `PictureLeftCrop`, `PictureRightCrop` | 0 | ignored: read only in crop mode 3, custom |
 | `PicturePAR` | `auto` | keeps the source's pixel aspect ratio: anamorphic DVDs stay 720 wide with their shape in the stream's aspect flag |
+| `PicturePARWidth`, `PicturePARHeight` | 1, 1 | read only with `PicturePAR` `custom` |
 | `PictureItuPAR` | `false` | the generic 720-wide DVD aspect, not the ITU 704-wide one |
 | `PictureKeepRatio` | `true` | dimensions keep the display aspect |
 | `PictureUseMaximumSize`, `PictureWidth`, `PictureHeight` | `true`, 7680, 4320 | the largest output allowed; no source reaches it |
@@ -264,9 +291,9 @@ Filters that change the picture's content.
 **Good practice:** off, as in every one of HandBrake's built-in presets. Each
 trades detail for something else, and is for a source with a specific fault:
 deblock for blocky MPEG-2, denoise for VHS or heavy noise. Grain in film is
-better handled by the encoder's own synthesis (*Video encoder*) than by
-denoising it away. Colorspace conversion is for tone-mapping HDR to SDR, which
-nothing here wants.
+better kept by the encoder's own options (`ac-bias`, a weaker temporal
+filter; *Video encoder*) than denoised away. Colorspace conversion is for
+tone-mapping HDR to SDR, which nothing here wants.
 
 ## Audio
 
@@ -284,7 +311,7 @@ be worked out.
 | `AudioSecondaryEncoderMode` | `true` | tracks after the first get only the first entry; with one entry, a no-op |
 | `AudioCopyMask`, `AudioEncoderFallback` | `copy:truehd` and `copy:dtshd`, `opus` | read only for a passthrough entry, and there is none |
 | entry: `AudioMixdown` | `7point1` | the most channels kept; HandBrake never upmixes, so each track keeps its own layout, a Dolby Surround stereo track its matrix |
-| entry: `AudioBitrate` | `-1` | HandBrake's default for the layout: 96 kb/s stereo, 320 for 5.1, 384 for 7.1 |
+| entry: `AudioBitrate` | `-1` | HandBrake's default for the layout: 64 kb/s mono, 96 stereo, 320 for 5.1, 384 for 7.1 |
 | entry: `AudioTrackGainSlider` | 0 dB | nothing is downmixed, so there's nothing to keep from clipping |
 | entry: `AudioNormalizeMixLevel`, `AudioTrackDRCSlider` | `false`, `0` | no downmix scaling, no dynamic range compression |
 | entry: `AudioSamplerate`, `AudioDitherMethod`, `AudioCompressionLevel`, `AudioTrackQuality`, `AudioTrackQualityEnable` | `auto`, `auto`, −1, 3, `false` | Opus always runs at 48 kHz; dither and compression level don't apply to it; bitrate, not quality, sets its size |
@@ -306,7 +333,7 @@ whole transcode.
 - **Bitrates above the layout's default.** The family listens on good speaker
   systems, so stereo, which HandBrake gives 96 kb/s, gets 192. A preset gives
   one automatic bitrate for every track, so the bitrates come from the edit to
-  ARM; on a title it leaves to the preset, stereo is 96.
+  ARM; on a title it leaves to the preset, stereo is 96 and mono 64.
 
 ### Audio tracks named per title
 
@@ -325,8 +352,9 @@ out, each with a bitrate by its layout (`--ab`) and a name (`--aname`): 96 kb/s
 mono, 192 stereo, 320 for 5.1, 384 for 7.1. Every stereo track gets 192, and
 mono stereo's rate a channel: nothing on a disc tells a commentary from a
 film's original-language mix. A track's name is its layout, *Mono*, *Stereo*,
-*Surround 5.1* or *Surround 7.1*, which is also what the preset's automatic
-naming gives. The first track named is the default.
+*Surround 5.1* or *Surround 7.1*, where the preset's own naming would give a
+disc's track name or plain *Surround*. The first track named is the default,
+so a Blu-ray's lossless track, listed before its dubs, plays first.
 
 A core is the track directly before a lossless one (DTS-HD or TrueHD), in its
 language, from the same disc stream: HandBrake gives the core an id whose low
@@ -391,7 +419,8 @@ subtitles, chapters and tags.
 
 `PresetName`, `PresetDescription`, `PresetDisabled`, `Type` (1, custom), `Default`,
 `Folder`, `FolderOpen` and `ChildrenArray` describe the preset to HandBrake's
-preset list. `UsesPictureFilters` is `true`. `x264Option` and
+preset list; `PresetDescription` is a summary for people, which HandBrake
+doesn't act on, so keep it true when a setting changes. `UsesPictureFilters` is `true`. `x264Option` and
 `x264UseAdvancedOptions` belong to the x264 encoder and are unused.
 `ReviewedWithHandBrake` is this repository's own, which HandBrake ignores: the
 HandBrake version the preset was last reviewed against (*When ARM's image
