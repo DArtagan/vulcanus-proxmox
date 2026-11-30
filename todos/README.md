@@ -133,6 +133,14 @@ as 200. Keep it small, since the ingress-nginx migration will rewrite it.
 
 ## Waiting on a decision
 
+**[preset-reencode.md](preset-reencode.md) — re-encode jobs 76–104 under the current preset**
+Twenty-one discs, six DVDs and fifteen Blu-rays, were ripped with complete raw
+copies but transcoded under the old preset: no lossless audio on the
+Blu-rays, and SVT-AV1's default tuning at CRF 30. Seven Downton series discs
+also ran as a movie, keeping play-alls instead of episodes. The set, the order
+and the checks are settled; how to drive the encodes, through ARM or beside it,
+is Will's call.
+
 **[generic-device-plugin-upstream.md](generic-device-plugin-upstream.md) — file the issue upstream**
 A finished draft for `squat/generic-device-plugin`: its shipped 20Mi memory
 limit is smaller than the plugin's own code plus heap, and its 50m CPU limit
