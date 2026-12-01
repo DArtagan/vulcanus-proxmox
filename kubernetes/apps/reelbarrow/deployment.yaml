@@ -38,7 +38,7 @@ spec:
             # are one change. The read-only mount is what stands between a bug in
             # the flag's handling and the library.
             - name: REELBARROW_DRY_RUN
-              value: "false"
+              value: "true"
             - name: REELBARROW_PLEX_URL
               value: http://plex.apps.svc.cluster.local:32400
             # Where Plex's own Deployment mounts each library, by the library's
@@ -62,6 +62,7 @@ spec:
           volumeMounts:
             - mountPath: /video
               name: video
+              readOnly: true
             - mountPath: /data
               name: data
       volumes:
