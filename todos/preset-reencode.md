@@ -132,15 +132,22 @@ record exactly. Every one of the 21 reads `ready`.
 
 ## Order
 
-DVDs first, Pinky D1–D4 then Robin Hood, about 9 hours: they check the method
-on short encodes and on the series and movie routes both. Then one Blu-ray,
-*A New Era* (job 78), checked in full before the rest. Then the Downton
-series discs in order, about 5 days of encoding for all 15 Blu-rays at the
-10 fps a 1080p title runs under the preset, less what the corrected skip
-leaves out. Each on Will's mark.
-
 Run order, by job: 89, 90, 91, 92, 88, 87; 78; 79, 80, 83, 84, 85, 86, 93, 94,
-95, 96, 97, 98, 103, 104.
+95, 96, 97, 98, 103, 104. Each on Will's mark.
+
+Done and finished, each passing `--check` with the same titles as before:
+the six DVDs, jobs 89–92 (2026-12-01) and 88 and 87 (2026-12-02). Both the
+series route and the movie route, main feature and `extras/`, came through
+ARM's code and `--finish`'s rename as intended.
+
+Next is *A New Era* (job 78), checked in full before the other Blu-rays.
+
+Encoding speed, measured under the current preset on CPUs 1–5: a DVD episode
+about 35 fps, about 0.9 minutes of encoding a minute of video; a DVD film
+about 46 fps, about 0.5; a 1080p Blu-ray 8–9 fps, about 2.75 (Downton S5's
+episodes, jobs 106 and 107). At that, the 15 Blu-rays are about six days of
+encoding, less what the corrected skip leaves out, and *A New Era* about seven
+hours on its own.
 
 ## Checking each disc
 
