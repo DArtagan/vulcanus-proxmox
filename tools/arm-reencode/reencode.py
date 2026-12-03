@@ -88,7 +88,9 @@ RECORD_COMPARISON = ("titles_compared", "orders")
 BITRATES = ((1, 96), (2, 192), (6, 320), (8, 384))
 MOST_CHANNELS = 8
 QUALITY = {"dvd": 24.0, "bluray": 26.0}
-LOSSLESS = re.compile(r"\((?:DTS-HD|TrueHD)")
+# HandBrake names a TrueHD track "Dolby TrueHD", with "+ Dolby Atmos" when it
+# carries Atmos.
+LOSSLESS = re.compile(r"\((?:DTS-HD|(?:Dolby )?TrueHD)")
 DURATION_TOLERANCE = 1.0
 
 Record = dict[str, Any]

@@ -165,6 +165,39 @@ class Encode(unittest.TestCase):
         self.assertEqual(reencode.chosen_problems(reencode.encodes(log)[0], [1, 2]), [])
 
 
+class Atmos(unittest.TestCase):
+    # A New Era's (job 78) title 57, as HandBrake scans it.
+    TRACKS = (
+        "English (AC3, 5.1 ch, 448 kbps) (iso639-2: eng), 48000Hz, 448000bps",
+        "English (Dolby TrueHD + Dolby Atmos, 7.1 ch) (iso639-2: eng)",
+        "espa\u00f1ol (AC3, 5.1 ch, 640 kbps) (iso639-2: spa), 48000Hz, 640000bps",
+    )
+
+    def encode(self, audio: str, rates: str) -> dict:
+        log = (
+            command("/t/title_57.mkv", audio, rates, "x")
+            + scan(*self.TRACKS)
+            + job(
+                [int(a) for a in audio.split(",")], [int(r) for r in rates.split(",")]
+            )
+        )
+        return reencode.encodes(log)[0]
+
+    def test_the_atmos_track_first_passes(self) -> None:
+        encode = self.encode("2,3", "384,320")
+        streams = [stream(8, default=True), stream(6)]
+        self.assertEqual(
+            reencode.encode_problems(encode, "bluray", OPTIONS, streams), []
+        )
+
+    def test_its_core_kept_is_found(self) -> None:
+        encode = self.encode("1,2,3", "320,384,320")
+        streams = [stream(6, default=True), stream(8), stream(6)]
+        problems = reencode.encode_problems(encode, "bluray", OPTIONS, streams)
+        self.assertIn("audio 1 is the core of 2", problems)
+        self.assertIn("the first audio is 1, not lossless 2", problems)
+
+
 class Bitrate(unittest.TestCase):
     def test_each_layout_at_its_edge(self) -> None:
         expected = {1: 96, 2: 192, 3: 320, 6: 320, 7: 384, 8: 384, 9: None}
