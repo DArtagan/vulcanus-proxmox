@@ -140,14 +140,20 @@ the six DVDs, jobs 89–92 (2026-12-01) and 88 and 87 (2026-12-02). Both the
 series route and the movie route, main feature and `extras/`, came through
 ARM's code and `--finish`'s rename as intended.
 
-Next is *A New Era* (job 78), checked in full before the other Blu-rays.
+*A New Era* (job 78) finished 2026-12-03 and was checked in full: the film's
+Dolby TrueHD Atmos 7.1 track first and the only default, its AC3 core left
+out, Spanish and French 5.1 and both English stereo tracks kept, 20 chapters
+as before, the duration to the millisecond, and the film at 2.5 GB against
+2.2 GB. Its main feature now keeps its `title_57.mkv` name. Next are the 2019
+film and the Downton series discs, from job 79.
 
 Encoding speed, measured under the current preset on CPUs 1–5: a DVD episode
 about 35 fps, about 0.9 minutes of encoding a minute of video; a DVD film
 about 46 fps, about 0.5; a 1080p Blu-ray 8–9 fps, about 2.75 (Downton S5's
-episodes, jobs 106 and 107). At that, the 15 Blu-rays are about six days of
-encoding, less what the corrected skip leaves out, and *A New Era* about seven
-hours on its own.
+episodes, jobs 106 and 107). *A New Era*'s film, cropped to 1920×804, ran at
+11 fps: 4 h 24 min for its 125 minutes, and 5 h 21 min for the disc. At
+2.75, the remaining 14 Blu-rays are about five and a half days of encoding,
+less what the corrected skip leaves out.
 
 ## Checking each disc
 
