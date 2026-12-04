@@ -27,6 +27,8 @@ need work here:
   manifest exporter*.
 - **first-filing**: the switch, under *The switch to live filing*.
 - **metrics**: the alert rules, under *Alerting*.
+- **extras**: ARM records each disc's TheDiscDB content hash, under *The
+  disc's content hash*.
 - **Each step that calls an outside service** adds its key to reelbarrow's
   secret; *Secrets, as each step needs them* says which.
 
@@ -164,6 +166,30 @@ Shrek the Third, ripped again as job 105, came out with no full track forced and
 the foreign-audio search's track default and forced (reelbarrow's E45). The
 argument, and when it can go, are in `docs/handbrake-preset.md` (*Arguments
 beside the preset*). Reviewed in PR #43.
+
+---
+
+## The disc's content hash
+
+For reelbarrow's `extras`, which makes TheDiscDB's content hash the disc's
+identity (Will, 2026-12-03: *"options 2 & 3 together"*, the hash computed at
+rip time, and reelbarrow computing it from the raw copy where a job has
+none). The patches read it while ARM's identify step has the disc mounted,
+the one point every rip method passes with the disc's files readable, and
+write it into the raw copy's record as it is made. The exporter, from
+reelbarrow 0.8, carries it into the manifest's `disc`.
+
+On this branch: `content-hash-identify` in `arm-source-patches.py` and the
+hash in `arm-raw-copy.py`, tested against optical-disc-manifest's published
+examples. The function, run in ARM's pod over three of its raw copies
+(Dredd's and the Rescuers' Blu-ray backups, a Downton Abbey one) on
+2026-12-04, gave the hashes reelbarrow measured from them.
+
+Left, with Will's go-ahead: merge while ARM is idle, as it rolls the pod;
+then check that `source-patches: applied content-hash-identify` is in
+`arm.log`, and that the next DVD and Blu-ray ripped carry
+`thediscdb_content_hash` in their record, equal to what reelbarrow computes
+from their raw copies.
 
 ---
 

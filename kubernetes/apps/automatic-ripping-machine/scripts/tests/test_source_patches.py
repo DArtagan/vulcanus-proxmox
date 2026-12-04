@@ -16,6 +16,7 @@ file of exactly the declared size against one a byte short.
 import contextlib
 import dataclasses
 import datetime
+import hashlib
 import json
 import logging
 import os
@@ -44,7 +45,7 @@ FIX_JOB_TITLE = "def fix_job_title(job):\n    return job.title\n"
 
 SECTOR = 2048
 PACKET = 192
-APPLIED = 13
+APPLIED = 14
 
 
 def load_script(name: str) -> str:
@@ -148,6 +149,9 @@ class Patching(unittest.TestCase):
         order = [line.split("applied ", 1)[1].split()[0] for line in self.p.log_lines()]
         self.assertLess(order.index("whole-disc-code"), order.index("whole-disc-route"))
         self.assertLess(order.index("raw-copy-code"), order.index("whole-disc-route"))
+        self.assertLess(
+            order.index("raw-copy-code"), order.index("content-hash-identify")
+        )
         self.assertLess(
             order.index("duplicate-titles-code"), order.index("duplicate-titles-scan")
         )
@@ -425,6 +429,20 @@ class Base(unittest.TestCase):
 
 
 class Record(Base):
+    def test_the_discs_content_hash_read_at_identify_is_recorded(self) -> None:
+        mounted = Path(self.tmp.name, "mnt")
+        (mounted / "VIDEO_TS").mkdir(parents=True)
+        (mounted / "VIDEO_TS" / "VIDEO_TS.IFO").write_bytes(bytes(16384))
+        job = make_job(mountpoint=str(mounted))
+        self.utils._arm_identify_content_hash(job)  # noqa: SLF001
+        self.ns["_arm_record_raw_copy"](job, str(self.raw))
+        expected = hashlib.md5(struct.pack("<q", 16384)).hexdigest().upper()  # noqa: S324
+        self.assertEqual(self.record()["thediscdb_content_hash"], expected)
+
+    def test_a_disc_never_hashed_records_no_content_hash(self) -> None:
+        self.ns["_arm_record_raw_copy"](make_job(), str(self.raw))
+        self.assertNotIn("thediscdb_content_hash", self.record())
+
     def test_recorded_at_the_start_with_completeness_unchecked(self) -> None:
         self.ns["_arm_record_raw_copy"](make_job(), str(self.raw))
         self.assertEqual(
@@ -884,6 +902,74 @@ class RawCopy(unittest.TestCase):
         self.assertFalse(hasattr(utils, "move_files"))
         utils._arm_save_raw_copy(self.job, folder="f")  # noqa: SLF001
         self.assertEqual(utils._arm_raw_copy(self.job)["folder"], "f")  # noqa: SLF001
+
+
+class ContentHash(unittest.TestCase):
+    """TheDiscDB's content hash of a mounted disc.
+
+    Checked against the examples optical-disc-manifest v1 publishes,
+    examples/v1/{dvd,blu-ray}/basic.json.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.mnt = Path(self.tmp.name)
+        self.utils = raw_copy(arm_db(self))
+        logging.disable(logging.CRITICAL)
+
+    def tearDown(self) -> None:
+        logging.disable(logging.NOTSET)
+        self.tmp.cleanup()
+
+    def files(self, folder: str, sizes: dict[str, int]) -> None:
+        # Sparse, so a gigabyte VOB costs nothing.
+        path = self.mnt / folder
+        path.mkdir(parents=True, exist_ok=True)
+        for name, size in sizes.items():
+            with (path / name).open("wb") as f:
+                f.truncate(size)
+
+    def content_hash(self) -> str | None:
+        return self.utils._arm_content_hash(str(self.mnt))  # noqa: SLF001
+
+    def test_a_dvd_hashes_as_the_specifications_example(self) -> None:
+        self.files(
+            "VIDEO_TS",
+            {"VIDEO_TS.IFO": 16384, "VTS_01_0.IFO": 65536, "VTS_01_1.VOB": 1073709056},
+        )
+        self.assertEqual(self.content_hash(), "6EA135E733DB603765376D13F02A2D9D")
+
+    def test_a_bluray_hashes_as_the_specifications_example(self) -> None:
+        self.files("BDMV/STREAM", {"01000.m2ts": 27027738624})
+        self.files("BDMV/PLAYLIST", {"00800.mpls": 298})
+        self.files("AACS", {"Unit_Key_RO.inf": 524288})
+        self.assertEqual(self.content_hash(), "0633802636ACA37258C27FBDAEB527A6")
+
+    def test_only_a_dvds_vobs_ifos_and_bups_count(self) -> None:
+        self.files(
+            "VIDEO_TS",
+            {"VIDEO_TS.IFO": 16384, "VTS_01_0.IFO": 65536, "VTS_01_1.VOB": 1073709056},
+        )
+        self.files("VIDEO_TS", {"VIDEO_TS.NFO": 12})
+        self.files("AUDIO_TS", {"AUDIO_TS.IFO": 99})
+        self.assertEqual(self.content_hash(), "6EA135E733DB603765376D13F02A2D9D")
+
+    def test_a_dvds_names_are_ordered_uppercase(self) -> None:
+        # Mounted in mixed case, as a disc's may be. Keyed as they were, "VTS"
+        # (0x56) would sort before "vid" (0x76); uppercase, as on the disc's
+        # own record and as reelbarrow keys them, VIDEO_TS.IFO comes first.
+        self.files("VIDEO_TS", {"VTS_01_1.VOB": 2, "video_ts.ifo": 1})
+        expected = hashlib.md5(struct.pack("<qq", 1, 2)).hexdigest().upper()  # noqa: S324
+        self.assertEqual(self.content_hash(), expected)
+
+    def test_a_disc_with_neither_structure_has_none(self) -> None:
+        self.files("DATA", {"file.bin": 1})
+        self.assertIsNone(self.content_hash())
+
+    def test_an_unreadable_disc_leaves_the_job_unhashed(self) -> None:
+        job = make_job(mountpoint=str(self.mnt / "gone"))
+        self.utils._arm_identify_content_hash(job)  # noqa: SLF001
+        self.assertEqual(self.utils._arm_disc_identity(job), {})  # noqa: SLF001
 
 
 if __name__ == "__main__":
