@@ -389,7 +389,7 @@ the fileserver's Samba writes whatever its charset ([`todos/smb-charset-utf8.md`
 come from edits to ARM's own source. `scripts/arm-source-patches.py` applies them at
 container start. Each edit is skipped, and logged as `source-patches: cannot
 apply` in `arm.log`, if an ARM update moves the text it replaces. After an image
-bump, check that log for thirteen `applied` lines. An image whose HandBrake
+bump, check that log for fourteen `applied` lines. An image whose HandBrake
 isn't the one the preset was last reviewed against says so at start, in
 `arm.log` and by Pushover; the review is
 [handbrake-preset.md](handbrake-preset.md)'s *When ARM's image brings a new
