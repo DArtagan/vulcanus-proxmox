@@ -69,7 +69,8 @@ costs more than an unnamed one".
 | ARM 2.25.0 | 131 | 21 | 73 | 167 | 3.6 |
 | The first spec's edit 2 alone (match the search text) | 120 | 61 | 44 | 149 | |
 | The first spec's edits 1 and 2 | 130 | 42 | 53 | 148 | |
-| The design in the spec (`design`) | 149 | 69 | 7 | 83 | 3.3 |
+| OMDb and the CRC64 database (`design-omdb`) | 149 | 69 | 7 | 83 | 3.3 |
+| The design in the spec (`design`), TheDiscDB first | 152 | 66 | 7 | 80 | 3.0 |
 
 By source, the design against ARM:
 
@@ -159,6 +160,39 @@ Each against the design of its day; the figures are what it changed.
   identification, by another command to a drive with a link-loss history.
 - **Episodic lengths as the deciding test for series**: 29 of 46 series found,
   3 films flagged at 18–35 min; 34 and 5 at 18–65. A hint, not a rule.
+
+## TheDiscDB (2026-12-04)
+
+`scripts/discdb_cover.py` joins the corpus to reelbarrow's content hashes of
+the share's copies (`rb-hash2.jsonl`, 2026-12-03) by path, an ARM job by its
+raw folder in `reelbarrow_raw_copy`, and looks each hash up in TheDiscDB's
+data at `9586ddb` (6,416 hashes). Of scored discs with a hash, it knows 35 of
+56 Blu-rays and 2 of 102 DVDs; 67 have none. Every answer is the right one;
+*Casino Royale*'s record carries no IMDb ID and is scored by title and year.
+The live GraphQL, asked from ARM's pod for Downton S2D2, Casino Royale, Dredd
+and Edge of Tomorrow, gave the same items. As a first step it moves three
+discs from unnamed to right (*Edge of Tomorrow*, *Fellowship* discs 1 and 2)
+and changes no wrong name. PR #50's hash function, run in ARM's pod over
+Dredd's, the Rescuers' and a Downton backup, gave the hashes reelbarrow
+measured (its own record).
+
+## ARM's identity copy (2026-12-04)
+
+From upstream's history (a partial clone in the primary checkout's
+`captures/arm-upstream/`): `bba464b` (2021-01-15) added the check, matching
+by CRC64 and copying the earlier job's title and year; `80567f8` (2021-03)
+limited it to jobs identified; PR #784 (2023-04) matched by label, so Blu-rays
+would be caught; PR #980 (2023-11) copied only when exactly one job matches.
+The copy outlived the CRC64 match that made it safe.
+
+From ARM's database and logs: 104 video jobs are 62 distinct discs (DVD by
+CRC64, Blu-ray by label); 42 are re-rips, 29 of them after a failed job, which
+the copy ignores. It copied an identity 14 times: 11 changed nothing, job 50
+took job 49's wrong *Sherlock* (2010), and jobs 27 and 61 took a hand
+correction (*The Rescuers*, *Le Mans*). 13 re-rips came after a hand
+correction; the copy reached 2, the other 11 following failed jobs (Downton
+S6D1, jobs 99–103, was corrected five times). The user declined keeping
+corrections: rule 13 gives up the two the copy caught.
 
 ## Wrong turns
 

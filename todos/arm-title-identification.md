@@ -1,4 +1,4 @@
-# ARM title identification: name a disc only from a title it matches
+# ARM title identification: name a disc from what is known of it, or not at all
 
 ## Opening prompt
 
@@ -6,11 +6,14 @@
 > movie or series, from the same result. Read this spec, then *Title
 > identification gate* and *Titles that repeat other titles* in
 > `docs/automatic-ripping-machine.md`, and `arm/ripper/identify.py` in ARM's
-> pod. Implement *The design*, the notification's type included, as source
-> patches beside the others, with tests from *Test cases*, and before
-> deploying replay the patched code over the corpus in `captures/arm-ident/`
-> and confirm it matches the strategy `design` disc by disc. Open
-> `arm-title-identification.evidence.md` only to re-examine a conclusion.
+> pod. Check first that PR #50 (`video-library-ingest`), which records each
+> disc's TheDiscDB content hash, has reached `main`; this builds on it.
+> Implement *The design*, the notification's type and the removal of ARM's
+> identity copy included, as source patches beside the others, with tests
+> from *Test cases*, and before deploying replay the patched code over the
+> corpus in `captures/arm-ident/` and confirm it matches the strategy
+> `design` disc by disc. Open `arm-title-identification.evidence.md` only to
+> re-examine a conclusion.
 
 ## Why
 
@@ -37,22 +40,27 @@ Read from `identify.py` in ARM's pod, 2026-12-01.
 - **The choice.** `update_job` takes `Search[0]`: title, year, IMDb ID, type
   and poster, and sets `hasnicetitle`. Nothing compares it with the disc, and
   it overwrites the CRC64 database's answer.
-- **After identification**, `job_dupe_check` copies the title, year, type and
-  `hasnicetitle` of the one earlier successful job with the same label, if
-  there is exactly one. Re-inserting a disc already ripped therefore does not
-  exercise identification.
+- **After identification**, `job_dupe_check` (`main.py`) copies the title,
+  year, type and `hasnicetitle` of the one earlier successful job with the
+  same label, if there is exactly one. Re-inserting a disc already ripped
+  therefore does not exercise identification. Its answer, `have_dupes`, also
+  feeds `check_for_dupe_folder`, which refuses the rip only when
+  `ALLOW_DUPLICATES` is false; here it is true. Rule 13 says why the copy
+  goes.
 
 ## The design
 
-Measured over 225 discs (*Results*). Every rule below was removed in turn and
-the cost rose each time; the figures are in the evidence. The design is the
+Measured over 225 discs (*Results*). Every OMDb rule below was removed in turn
+and the cost rose each time; the figures are in the evidence. The design is the
 strategy `design` in `captures/arm-ident/scripts/sim.py`, which is the
 reference: where this prose and that code disagree, the code was measured.
 
-In order, for each disc:
+In order, for each disc, each step running only if the one before named
+nothing:
 
-0. **A DVD the CRC64 database knows keeps that answer** (rule 10), and nothing
-   below runs.
+- **TheDiscDB, by content hash** (rule 14).
+- **ARM's CRC64 database**, for a DVD (rule 10).
+- **OMDb**, by rules 1–9.
 
 **Searching**
 
@@ -121,6 +129,9 @@ In order, for each disc:
 
 10. **The CRC64 database's answer stands** when it has one, and no OMDb search
     runs for that DVD. Overwriting it costs *An American Tail* and `FIELD`.
+    It still answers what TheDiscDB doesn't: of the corpus's DVDs TheDiscDB
+    knows 2, and the CRC64 database names about ten more (*Pinky and the
+    Brain*, *Willy Wonka*, *Field of Dreams*, *Mad Max*, *Shrek the Third*).
 11. **A disc with no match keeps its label** as its title and `hasnicetitle`
     false, and waits in the manual-wait window for a correction, as now. Its
     `video_type` stays ARM's `unknown`, which files it under
@@ -132,19 +143,49 @@ In order, for each disc:
     ARM sends it from `notify_entry` in `utils.py` after identification and
     before the manual wait. Nothing matches its text: `arm-audio-handoff.sh`
     matches only `Music CD: …processing complete.`.
+13. **ARM's identity copy is removed.** `job_dupe_check` stops copying an
+    earlier job's title, year, type and `hasnicetitle`; every disc is
+    identified afresh, a re-rip included. It still returns `have_dupes` for
+    `check_for_dupe_folder`. The copy matches by label, which different
+    discs share (two *Robin Hood* DVDs, three `LOGICAL_VOLUME_ID` Blu-rays),
+    and copies an answer whether it was right or not. Of 104 jobs it copied
+    14: 11 changed nothing, 1 carried a wrong *Sherlock* (2010) to another
+    disc, and 2 carried a hand correction (*The Rescuers*, *Le Mans*). Those
+    two cases are what the removal gives up, by the user's choice: a
+    re-ripped disc ARM can't identify takes its correction again by hand.
+14. **TheDiscDB, by content hash, is asked first.** PR #50 reads the hash
+    while `identify()` has the disc mounted and keeps it per job
+    (`_arm_content_hashes`, in `arm-raw-copy.py`); this asks TheDiscDB's
+    GraphQL (`https://thediscdb.com/graphql`, no key) for every media item
+    with a release holding a disc of that hash, and takes the item when all
+    the records name one: its title, year, type (`Movie` or `Series`) and
+    IMDb ID. Records naming two items, or none, fall through to the next
+    step, as does any failure to reach TheDiscDB. A record may lack an IMDb
+    ID (*Casino Royale*'s does): the title and year are still taken, and the
+    ID left empty. The query is reelbarrow's (`src/reelbarrow/thediscdb.py`
+    on its `extras` branch), trimmed to the fields this reads. Of the
+    corpus's discs with a hash it knows 35 of 56 Blu-rays, every one right,
+    and 2 of 102 DVDs; 67 discs have no hash, being MKV-only DVD rips or
+    images reelbarrow couldn't read. The live API answered in 0.15–2.2 s
+    (2026-12-04).
 
 ## Results
 
-Over the corpus, 2026-12-03 (cost counts a wrong name as two unnamed discs):
+Over the corpus, 2026-12-04 (cost counts a wrong name as two unnamed discs):
 
 | | Right | Unnamed | Wrong | Cost |
 |---|---|---|---|---|
 | ARM 2.25.0 | 131 | 21 | 73 | 167 |
-| This design | 149 | 69 | 7 | 83 |
+| Rules 1–12 alone, OMDb with the CRC64 database | 149 | 69 | 7 | 83 |
+| This design, TheDiscDB first | 152 | 66 | 7 | 80 |
 
-On the 60 discs added after the design was fixed, ARM is 50 right, 5 unnamed,
-5 wrong; the design 51, 9, 0. Every *Downton Abbey* disc identifies as the
-series.
+On the 60 discs added after the OMDb rules were fixed, ARM is 50 right, 5
+unnamed, 5 wrong; the design 52, 8, 0. Every *Downton Abbey* disc identifies
+as the series, from TheDiscDB. TheDiscDB adds *Edge of Tomorrow* and both
+*Fellowship* discs, and removes none of the wrong names, which are DVDs or
+discs it doesn't hold; where it answers, OMDb's search isn't needed at all.
+The corpus replays one rip a disc, so rule 13 is counted from ARM's
+database, not scored.
 
 **Still wrong**, each a same-named work of another year or kind, which nothing
 measured separates without losing more elsewhere: `Sherlock` job 54 (two
@@ -155,8 +196,9 @@ film).
 
 **Left unnamed that ARM gets right**: `THOSE_DARING_YOUNG_MEN`, `SINBAD`,
 `PRINCESS_MONOKE`, `NARNIA_1_…`, `PIRATES_OF_THE_CARRIBEAN`, `Baccano_CS_D*`
-and others whose labels are cut short or misspelled. This is the price of the
-exact match for films; the alternative names 12 more discs wrongly.
+and others whose labels are cut short or misspelled, 16 in all. This is the
+price of the exact match for films; the alternative names 12 more discs
+wrongly.
 
 ## Decisions
 
@@ -169,13 +211,24 @@ From the user, 2026-12-03:
   film. Where a disc's identity is in doubt, follow "whatever is canonically
   true in online databases".
 - ARM's OMDb key is free tier, 1,000 calls a day, shared with ARM itself.
-- The notification states the disc's type (2026-12-04).
+
+From the user, 2026-12-04:
+
+- The notification states the disc's type.
+- TheDiscDB's content hash identifies a disc, as reelbarrow's `extras` makes
+  it the disc's identity there.
+- ARM's identity copy goes, and no record of hand corrections replaces it:
+  "It's extra functionality to build, that can occasionally perturb the
+  user's expectations, that's rarely needed in practice."
 
 Not chosen, with the figures in the evidence: TMDB (ARM's `METADATA_PROVIDER`
 alternative, movies-only as ARM uses it, unmeasured); runtime as a preference
 or veto for films; refusing ties; the nearest year; OMDb's exact-title lookup;
 NFKD; more packaging words; MakeMKV's disc name, which is the best text there is
-but is read only after identification.
+but is read only after identification; keeping a disc's latest hand correction
+by its content hash, which would cover the 13 re-rips of a corrected disc and
+which the user declined (above); TheDiscDB in place of the CRC64 database,
+which would lose about ten DVDs only the CRC64 database knows.
 
 ## Open
 
@@ -185,19 +238,20 @@ but is read only after identification.
   a marker or is episodic cuts that to 4, and types 4 more films as series
   (*The Animatrix*, Johnny Carson, Pixar Shorts). For the user to decide;
   until then, rule 11 stands.
-- **`job_dupe_check` overrides identification.** After identification ARM
-  copies the title and type of the one earlier successful job with the same
-  label. Re-ripping a disc ARM once misnamed therefore inherits the old name:
-  each `DOWNTON_ABBEY_SEASON_2_D2`-style label has exactly one successful job,
-  filed as *Downton Abbey Season 4 Promo*. Whether a fresh match should win
-  over a copied one, or the copy be limited to hand-corrected jobs, is for the
-  user to decide; the corpus does not measure it.
+- **PR #50 has not reached `main`** (2026-12-04). Rule 14 needs its hash; if
+  this is built first, the hash moves here and PR #50 takes it from this
+  branch, not both.
+- **Upstream PR #1900**, open, re-applies corrections made in ARM's UI after
+  `job_dupe_check`'s copy. If it merges, its call after `job_dupe_check`
+  stays useful (a correction typed during identification), and the text
+  rule 13 edits will have moved.
 
 ## Doing it
 
-- The code is an appended module to `identify.py` plus edits to
-  `get_video_details`, `identify_loop`, `update_job` and `identify_dvd`, and to
-  `notify_entry` in `utils.py` for rule 12, applied by
+- The code is an appended module to `identify.py` plus edits to `identify`,
+  `get_video_details`, `identify_loop`, `update_job` and `identify_dvd`, to
+  `notify_entry` (rule 12) and `job_dupe_check` (rule 13) in `utils.py`,
+  applied by
   `kubernetes/apps/automatic-ripping-machine/scripts/arm-source-patches.py`
   like the others, with tests beside theirs in `scripts/tests/`. Each edit is
   skipped and logged if ARM moves its text, so the count of `applied` lines
@@ -205,16 +259,20 @@ but is read only after identification.
 - **The harness** is in the repository root's `captures/arm-ident/`, outside
   git and outside this worktree; its layout is in the evidence. `sim.py`
   replays ARM 2.25.0 and each design over `corpus.json`, answering OMDb from
-  `omdb-cache.json`, and the strategy `design` is this spec's. `DRY=1 python3
-  -I scripts/sim.py arm design` reproduces *Results* without a call.
+  `omdb-cache.json` and TheDiscDB from `discdb-cover.json`, and the strategy
+  `design` is this spec's. `DRY=1 python3 -I scripts/sim.py arm design`
+  reproduces *Results* without a call. `scripts/discdb_cover.py` rebuilds
+  `discdb-cover.json` from reelbarrow's hashes of the share's copies and its
+  checkout of TheDiscDB's data (`~/repositories/reelbarrow/captures/extras/`).
 - **Replay the patched module before deploying.** Run the module's matching
   and search code, outside ARM, over `corpus.json` with OMDb answered from the
   cache, and compare it disc by disc with `sim-design.json`. This needs a small
-  adapter giving it a stand-in job and OMDb client; ARM's own imports are not
-  available outside its pod. A difference is a bug in one or the other.
+  adapter giving it a stand-in job and OMDb and TheDiscDB clients; ARM's own
+  imports are not available outside its pod. A difference is a bug in one or
+  the other.
 - **Test it live without a disc** by calling the patched identification on a
-  stand-in job in ARM's pod, against OMDb. Inserting a disc ARM has ripped
-  before tests `job_dupe_check`, not this.
+  stand-in job in ARM's pod, against OMDb and TheDiscDB. Once rule 13 is in,
+  re-inserting a disc ARM has ripped exercises identification too.
 - **Deploying rolls ARM**, killing a running job: merge only while ARM is idle,
   and see the doc's note on waiting out the next scheduled reconcile.
 - **OMDb calls.** The design makes 3.3 searches a disc, at most 13, plus the
@@ -223,10 +281,19 @@ but is read only after identification.
 
 ## Test cases
 
-From the corpus; each is a disc's words, what OMDb returns, and the outcome.
+From the corpus; each is a disc's words, what OMDb or TheDiscDB returns, and
+the outcome.
 
-- `DOWNTON_ABBEY_SEASON_2_D2` (no year) and *Downton Abbey Season 5 Disc 2*
-  (2014) find *Downton Abbey* (2010–2015), series, via the series search.
+- `DOWNTON_ABBEY_SEASON_2_D2`, content hash `12E5470F35E4521C4DF6D8AE6FECF6EE`,
+  is *Downton Abbey* (2010), series, `tt1606375`, from TheDiscDB. With
+  TheDiscDB unreachable, the label (no year) and *Downton Abbey Season 5
+  Disc 2* (2014) find the same series through OMDb's series search.
+- *Casino Royale*'s Blu-ray, `16E714FEED2D2FF86423EB4437CE618C`, is named
+  from TheDiscDB with an empty IMDb ID.
+- A content hash TheDiscDB doesn't hold falls through to the CRC64 database
+  and then OMDb; so does any error reaching it.
+- A re-ripped disc whose only earlier successful job had another title is
+  identified afresh, not given that title; `have_dupes` is unchanged.
 - `THE_TRAIN` takes *The Train* (1965) from `Search[5]`, under *The Girl on the
   Train*; `DUEL` takes *Duel* (1971) from `Search[1]`.
 - `LEMANS` is left unnamed: OMDb has only *Project Lemans*.
@@ -257,8 +324,9 @@ From the corpus; each is a disc's words, what OMDb returns, and the outcome.
 ## Done when
 
 A season disc identifies as its series and a disc with no match keeps its
-label, the notification states each disc's type, the patched module scores on
-the corpus as the design does, and *Title identification gate* in
-`docs/automatic-ripping-machine.md` describes how ARM now chooses among OMDb's
-results, what it leaves unnamed, and what the notification tells the person
-correcting it.
+label, a re-rip is identified afresh, the notification states each disc's
+type, the patched module scores on the corpus as the design does, and *Title
+identification gate* in `docs/automatic-ripping-machine.md` describes the
+order ARM asks TheDiscDB, the CRC64 database and OMDb in, how it chooses
+among OMDb's results, what it leaves unnamed, and what the notification
+tells the person correcting it.
