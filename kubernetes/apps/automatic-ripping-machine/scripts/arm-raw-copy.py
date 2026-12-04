@@ -71,9 +71,12 @@ def _arm_content_hash(mountpoint: str) -> str | None:
     return _arm_hashlib.md5(data).hexdigest().upper()  # noqa: S324 - TheDiscDB's
 
 
-def _arm_identify_content_hash(job: "Job") -> None:
-    # Called with the disc mounted. Anything it can't read leaves the job
-    # without a hash, which reelbarrow computes from the raw copy instead.
+def arm_identify_content_hash(job: "Job") -> None:
+    """Read the job's disc's content hash, called with the disc mounted.
+
+    Anything it can't read leaves the job without a hash, which reelbarrow
+    computes from the raw copy instead.
+    """
     try:
         content_hash = _arm_content_hash(job.mountpoint)
     except OSError:
@@ -86,7 +89,7 @@ def _arm_identify_content_hash(job: "Job") -> None:
     _arm_content_hashes[job.job_id] = content_hash
 
 
-def _arm_disc_identity(job: "Job") -> dict:
+def arm_disc_identity(job: "Job") -> dict:
     """Return the record's fields for the disc's identity, as far as read."""
     content_hash = _arm_content_hashes.get(job.job_id)
     return {} if content_hash is None else {"thediscdb_content_hash": content_hash}

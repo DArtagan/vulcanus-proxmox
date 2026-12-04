@@ -75,7 +75,7 @@ EDITS = [
             '        job.get_disc_type(utils.find_file("HVDVD_TS", '
             "job.mountpoint))\n"
             '        if job.disctype in ("dvd", "bluray"):\n'
-            "            utils._arm_identify_content_hash(job)\n"
+            "            utils.arm_identify_content_hash(job)\n"
         ),
     ),
     (

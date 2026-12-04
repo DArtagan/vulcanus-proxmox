@@ -434,7 +434,7 @@ class Record(Base):
         (mounted / "VIDEO_TS").mkdir(parents=True)
         (mounted / "VIDEO_TS" / "VIDEO_TS.IFO").write_bytes(bytes(16384))
         job = make_job(mountpoint=str(mounted))
-        self.utils._arm_identify_content_hash(job)  # noqa: SLF001
+        self.utils.arm_identify_content_hash(job)
         self.ns["_arm_record_raw_copy"](job, str(self.raw))
         expected = hashlib.md5(struct.pack("<q", 16384)).hexdigest().upper()  # noqa: S324
         self.assertEqual(self.record()["thediscdb_content_hash"], expected)
@@ -968,8 +968,8 @@ class ContentHash(unittest.TestCase):
 
     def test_an_unreadable_disc_leaves_the_job_unhashed(self) -> None:
         job = make_job(mountpoint=str(self.mnt / "gone"))
-        self.utils._arm_identify_content_hash(job)  # noqa: SLF001
-        self.assertEqual(self.utils._arm_disc_identity(job), {})  # noqa: SLF001
+        self.utils.arm_identify_content_hash(job)
+        self.assertEqual(self.utils.arm_disc_identity(job), {})
 
 
 if __name__ == "__main__":

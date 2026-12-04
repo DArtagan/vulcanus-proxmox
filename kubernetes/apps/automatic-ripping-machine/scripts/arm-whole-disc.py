@@ -33,7 +33,7 @@ def _arm_record_raw_copy(job: "Job", rawpath: str) -> None:
         form=form,
         check={"sizes": "not_run", "hashes": "not_run"},
         problems=[],
-        **utils._arm_disc_identity(job),  # noqa: SLF001
+        **utils.arm_disc_identity(job),
     )
 
 
