@@ -1,0 +1,937 @@
+"""Re-encode a finished ARM job from its raw copy, as ARM would encode it today.
+
+Run inside ARM's container, one job at a time, while ARM is idle:
+
+    kubectl cp tools/arm-reencode/reencode.py \
+        automatic-ripping-machine/<pod>:/tmp/reencode.py -c automatic-ripping-machine
+    python3 /tmp/reencode.py <job>            # what a run would do; changes nothing
+    python3 /tmp/reencode.py <job> --run      # starts the run, detached
+    python3 /tmp/reencode.py <job> --check    # the new transcodes, checked
+    python3 /tmp/reencode.py <job> --finish   # deletes the old, once checked
+    python3 /tmp/reencode.py <job> --restore  # undoes a run that was killed
+
+`--run` refuses, and says why, unless ARM is idle and the raw copy whole. It
+then starts itself again in a session of its own, which outlives the exec it
+was started from, on every CPU but the first, as ARM's disc wrapper runs a job.
+
+The run gives the job today's configuration and, for the jobs in IDENTITY_OF,
+the identity they should have had, then calls ARM's own handbrake_all and
+move_files_post: the duplicate-titles skip, the audio edit and the record's
+transcode paths are ARM's, not this script's. It encodes into a scratch folder
+and moves into a completed folder of its own, so the old transcodes stay where
+they are until `--finish`. Its log is the job's log with `_reencode` added, in
+ARM's log folder.
+
+What a run changes is saved first, in STATE on ARM's log volume, which outlives
+the pod: the job's fields, the configuration it sets, the job's HandBrake
+tracks and its record. A run that fails restores them, and `--restore` does the
+same for one killed outright. The container's Python is 3.10, older than the
+repository's target.
+"""
+
+import argparse
+import contextlib
+import datetime
+import io
+import json
+import logging
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+STATE = Path("/root/logs/reencode")
+PRESET = Path("/etc/arm/config/vulcanus-handbrake-preset.json")
+
+# The 21 discs, by the job whose raw copy is re-encoded: the copy that passed
+# both checks and that the disc's last successful job used.
+JOBS = frozenset(
+    {78, 79, 80, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98}
+    | {103, 104}
+)
+
+# Downton Abbey's series discs take the identity job 103 was given by hand,
+# the most ARM's UI can set: seven ran as a movie under OMDb's
+# "Downton-Abbey-Season-4-Promo", the rest under a title spelled apart from
+# it. ARM has nowhere to put a season or a disc; the label carries both, and
+# reelbarrow's episode matching files the episodes.
+IDENTITY_OF = dict.fromkeys((80, 83, 84, 85, 86, 93, 94, 95, 96, 97), 103)
+IDENTITY = ("title", "year", "video_type", "imdb_id", "poster_url")
+
+# The job's own fields a run sets, saved to be restored.
+JOB_FIELDS = (
+    *IDENTITY,
+    *(f"{field}_manual" for field in IDENTITY),
+    "hasnicetitle",
+    "path",
+    "status",
+    "errors",
+    "no_of_titles",
+    "pid",
+    "pid_hash",
+)
+
+# The record's keys that come from comparing titles, cleared so the run's
+# comparison is the only one recorded. A DVD's comparison updates its titles
+# in place, and would otherwise leave the old one's reasons standing.
+TITLE_COMPARISON = ("transcode", "reason", "played_by", "parts", "interleaved")
+RECORD_COMPARISON = ("titles_compared", "orders")
+
+# The audio edit's bitrate by a track's channels: mono, stereo, up to 5.1 and
+# up to 7.1, which is the most it keeps.
+BITRATES = ((1, 96), (2, 192), (6, 320), (8, 384))
+MOST_CHANNELS = 8
+QUALITY = {"dvd": 24.0, "bluray": 26.0}
+# HandBrake names a TrueHD track "Dolby TrueHD", with "+ Dolby Atmos" when it
+# carries Atmos.
+LOSSLESS = re.compile(r"\((?:DTS-HD|(?:Dolby )?TrueHD)")
+DURATION_TOLERANCE = 1.0
+
+Record = dict[str, Any]
+
+
+# --- the record --------------------------------------------------------------
+
+
+def reset_record(record: Record) -> Record:
+    """Return the record with no title transcoded and nothing compared.
+
+    A title MakeMKV never extracted keeps its reason: no run changes it.
+    """
+    record = json.loads(json.dumps(record))
+    for key in RECORD_COMPARISON:
+        record.pop(key, None)
+    for title in record.get("titles") or []:
+        never_extracted = title.get("reason") == "not_extracted"
+        for key in TITLE_COMPARISON:
+            title.pop(key, None)
+        if never_extracted:
+            title |= {"transcode": None, "reason": "not_extracted"}
+    return record
+
+
+def transcodes(record: Record | None) -> dict[int, str]:
+    """Return each transcoded title's path, by HandBrake's number for it."""
+    return {
+        title["handbrake_title"]: title["transcode"]
+        for title in (record or {}).get("titles") or []
+        if title.get("transcode")
+    }
+
+
+def source(record: Record) -> Path:
+    """Return the path HandBrake reads the job's titles from, as ARM gives it."""
+    folder = Path(record["folder"])
+    if record.get("form") == "bluray-backup":
+        return folder
+    if record.get("form") == "dvd-image":
+        return folder / "titles"
+    message = f"a {record.get('form')} raw copy is not re-encoded here"
+    raise ValueError(message)
+
+
+def whole(record: Record) -> list[str]:
+    """Return why the record's copy can't be encoded from, if it can't."""
+    checks = record.get("check") or {}
+    problems = [
+        f"check {name} {result}"
+        for name, result in checks.items()
+        if result != "passed"
+    ]
+    if set(checks) != {"sizes", "hashes"}:
+        problems.append(f"checks {sorted(checks)}, not sizes and hashes")
+    return problems
+
+
+def numbering(record: Record, names: list[str]) -> list[str]:
+    """Return how a DVD's titles/ disagrees with the record's numbering.
+
+    HandBrake numbers the files of titles/ in byte order of their names, and
+    the record's handbrake_title is that number: a file added or gone renumbers
+    every title after it.
+    """
+    expected = {
+        title["handbrake_title"]: Path(title["extracted"]).name
+        for title in record.get("titles") or []
+        if title.get("handbrake_title")
+    }
+    actual = dict(enumerate(sorted(n for n in names if n.endswith(".mkv")), 1))
+    if expected == actual:
+        return []
+    return [f"titles/ holds {actual}, the record numbers {expected}"]
+
+
+# --- the log -----------------------------------------------------------------
+
+
+def encodes(log: str) -> list[dict]:
+    """Return each encode in a job log: its command's audio, its scan, its job.
+
+    ARM logs each HandBrake command, and HandBrake, appending to the same
+    file, follows it with its scan of the title and the job it runs, as JSON.
+    """
+    found = []
+    commands = list(re.finditer(r"Sending command: (nice \S*HandBrakeCLI .*)", log))
+    for index, match in enumerate(commands):
+        end = commands[index + 1].start() if index + 1 < len(commands) else len(log)
+        body = log[match.end() : end]
+        output = re.search(r" -o ('[^']*'|\S+)", match.group(1))
+        if output is None:
+            continue
+        job = None
+        marker = body.find("json job:")
+        if marker != -1:
+            job, _ = json.JSONDecoder().raw_decode(body[body.index("{", marker) :])
+        found.append(
+            {
+                "output": output.group(1).strip("'"),
+                "audio": options(match.group(1)),
+                "tracks": scanned_audio(body),
+                "job": job,
+            }
+        )
+    return found
+
+
+def options(command: str) -> dict[str, list[str]]:
+    """Return the audio edit's track numbers and bitrates in a command."""
+    words = shlex.split(command.split(" >> ", 1)[0])
+    found = {}
+    for name in ("audio", "ab"):
+        flag = f"--{name}"
+        found[name] = words[words.index(flag) + 1].split(",") if flag in words else []
+    return found
+
+
+def scanned_audio(body: str) -> dict[int, str]:
+    """Return the audio tracks HandBrake's scan lists, by its number.
+
+    The list's lines are indented one level deeper than its heading; the
+    subtitle list follows at the heading's own.
+    """
+    listing = re.search(r"\n(\s+)\+ audio tracks:\n((?:\1\s+\+ .*\n)*)", body)
+    if listing is None:
+        return {}
+    return {
+        int(line.group(1)): line.group(2)
+        for line in re.finditer(r"\+ (\d+), (.*)", listing.group(2))
+    }
+
+
+def bitrate(channels: int) -> int | None:
+    """Return the audio edit's bitrate for an output track's channels."""
+    return next((rate for most, rate in BITRATES if channels <= most), None)
+
+
+def language(description: str) -> str:
+    """Return the language a scanned track's description opens with."""
+    return description.split(" (", 1)[0]
+
+
+def channels(description: str) -> int | None:
+    """Return the channels a scanned track describes, as "5.1 ch" is six."""
+    match = re.search(r"(\d)\.(\d) ch", description)
+    if match is None:
+        return None
+    return int(match.group(1)) + int(match.group(2))
+
+
+def video_problems(job: dict, disctype: str, video_options: str) -> list[str]:
+    """Return how an encode's video departs from the preset."""
+    video = job["Video"]
+    problems = []
+    if video.get("Quality") != QUALITY[disctype]:
+        problems.append(f"quality {video.get('Quality')}, not {QUALITY[disctype]}")
+    if video.get("Tune") != "psnr":
+        problems.append(f"tune {video.get('Tune')}, not psnr")
+    if video.get("Options") != video_options:
+        problems.append(f"options {video.get('Options')!r}")
+    return problems
+
+
+def chosen_problems(encode: dict, chosen: list[int]) -> list[str]:
+    """Return how the audio the edit chose departs from what it should be."""
+    if not chosen:
+        return ["the audio was left to the preset"]
+    problems = []
+    listed = encode["job"]["Audio"]["AudioList"]
+    if [entry["Track"] + 1 for entry in listed] != chosen:
+        problems.append(f"HandBrake ran audio {listed}, the edit chose {chosen}")
+    if [entry["Bitrate"] for entry in listed] != [
+        int(b) for b in encode["audio"]["ab"]
+    ]:
+        problems.append("HandBrake's bitrates are not the edit's")
+    tracks = encode["tracks"]
+    for number in chosen:
+        current, following = tracks.get(number, ""), tracks.get(number + 1, "")
+        if (
+            not LOSSLESS.search(current)
+            and LOSSLESS.search(following)
+            and language(current) == language(following)
+        ):
+            problems.append(f"audio {number} is the core of {number + 1}")
+    lossless = [n for n, text in sorted(tracks.items()) if LOSSLESS.search(text)]
+    if lossless and chosen[0] != lossless[0]:
+        problems.append(f"the first audio is {chosen[0]}, not lossless {lossless[0]}")
+    return problems
+
+
+def stream_problems(encode: dict, chosen: list[int], streams: list[dict]) -> list[str]:
+    """Return how the transcode's audio streams depart from the edit's."""
+    sound = [s for s in streams if s.get("codec_type") == "audio"]
+    problems = []
+    if len(sound) != len(chosen):
+        problems.append(f"{len(sound)} audio streams, {len(chosen)} chosen")
+    rates = encode["audio"]["ab"]
+    for index, (stream, rate) in enumerate(zip(sound, rates, strict=False), 1):
+        if stream.get("codec_name") != "opus":
+            problems.append(f"audio stream {index} is {stream.get('codec_name')}")
+        if bitrate(stream.get("channels") or 0) != int(rate):
+            problems.append(
+                f"audio stream {index} has {stream.get('channels')} channels"
+                f" at {rate} kb/s"
+            )
+    if sound and chosen:
+        scanned = channels(encode["tracks"].get(chosen[0], "")) or 0
+        expected = min(scanned, MOST_CHANNELS)
+        if sound[0].get("channels") != expected:
+            problems.append(
+                f"the first audio has {sound[0].get('channels')} channels,"
+                f" its source {scanned}"
+            )
+    defaults = [s.get("disposition", {}).get("default", 0) for s in sound]
+    if defaults and defaults != [1] + [0] * (len(defaults) - 1):
+        problems.append(f"audio default flags {defaults}, not the first alone")
+    return problems
+
+
+def encode_problems(
+    encode: dict, disctype: str, video_options: str, streams: list[dict]
+) -> list[str]:
+    """Return how one encode departs from the preset and the audio edit."""
+    if encode["job"] is None:
+        return ["no json job in the log"]
+    chosen = [int(track) for track in encode["audio"]["audio"]]
+    return [
+        *video_problems(encode["job"], disctype, video_options),
+        *chosen_problems(encode, chosen),
+        *stream_problems(encode, chosen, streams),
+    ]
+
+
+def duration_problem(new: float | None, old: float | None) -> str | None:
+    """Return how a new transcode's length departs from the old one's."""
+    if new is None:
+        return "no duration"
+    if old is not None and abs(new - old) > DURATION_TOLERANCE:
+        return f"{new:.1f}s, the old was {old:.1f}s"
+    return None
+
+
+# --- the old transcodes ------------------------------------------------------
+
+
+def to_delete(
+    old: dict[int, str], keep: set[str], completed: Path
+) -> tuple[list[Path], list[Path]]:
+    """Return the old transcodes to delete, and those kept as another's.
+
+    Only files under completed/ are deleted, and none that `keep` names: the
+    job's new transcodes, and every other job's. Two jobs sharing a folder can
+    record one file, as ARM's move leaves a file already there and the record
+    takes the path regardless.
+    """
+    paths = sorted({Path(p) for p in old.values()} - {Path(p) for p in keep}, key=str)
+    shared = sorted({Path(p) for p in old.values()} & {Path(p) for p in keep}, key=str)
+    return [p for p in paths if completed in p.parents], shared
+
+
+def emptied(paths: list[Path], completed: Path) -> list[Path]:
+    """Return the folders deleting `paths` may empty, deepest first.
+
+    Each file's folder and, for a movie's extras, the movie's folder; never
+    completed/ or its type folders.
+    """
+    found = set()
+    for path in paths:
+        folder = path.parent
+        while folder.parent != completed and completed in folder.parents:
+            found.add(folder)
+            folder = folder.parent
+    return sorted(found, key=lambda f: (-len(f.parts), str(f)))
+
+
+def moved(path: str, folder: Path, to: Path) -> str:
+    """Return a path under `folder` as it is once `folder` is renamed `to`."""
+    return str(to / Path(path).relative_to(folder))
+
+
+# --- in ARM's container ------------------------------------------------------
+
+
+def arm_modules() -> SimpleNamespace:
+    """Import ARM, as its main.py does, and return what this uses of it."""
+    sys.path.insert(0, "/opt/arm")
+    import arm.config.config as cfg  # noqa: PLC0415
+    from arm.models.job import Job  # noqa: PLC0415
+    from arm.models.track import Track  # noqa: PLC0415
+    from arm.ripper import arm_ripper, handbrake, logger, utils  # noqa: PLC0415
+    from arm.ui import app, constants, db  # noqa: PLC0415
+
+    return SimpleNamespace(
+        config=cfg.arm_config,
+        Job=Job,
+        Track=Track,
+        arm_ripper=arm_ripper,
+        handbrake=handbrake,
+        logger=logger,
+        utils=utils,
+        app=app,
+        constants=constants,
+        db=db,
+    )
+
+
+def state_path(job_id: int) -> Path:
+    """Return where the job's run saves what it changes."""
+    return STATE / f"job-{job_id}.json"
+
+
+def read_state(job_id: int) -> dict | None:
+    """Return the job's saved state, or None if it has none."""
+    path = state_path(job_id)
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def write_state(job_id: int, state: dict) -> None:
+    """Save the job's state, whole or not at all."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    temporary = state_path(job_id).with_suffix(".tmp")
+    temporary.write_text(json.dumps(state, indent=2, default=str))
+    temporary.replace(state_path(job_id))
+
+
+def busy() -> list[str]:
+    """Return what in the container is ripping or encoding."""
+    found = subprocess.run(
+        ["pgrep", "-a", "HandBrakeCLI|makemkvcon"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return found.stdout.splitlines()
+
+
+def record_of(arm: SimpleNamespace, job: object) -> Record | None:
+    """Return the job's raw copy's record."""
+    return arm.utils._arm_raw_copy(job)  # noqa: SLF001
+
+
+def save_record(arm: SimpleNamespace, job: object, **fields: object) -> None:
+    """Set fields in the job's raw copy's record."""
+    arm.utils._arm_save_raw_copy(job, **fields)  # noqa: SLF001
+
+
+def replace_record(arm: SimpleNamespace, job: object, record: Record) -> None:
+    """Replace the job's raw copy's record whole.
+
+    The patches' own save merges into the document, which would keep the keys
+    a reset drops, and on a restore the keys the run added.
+    """
+    arm.db.session.execute(
+        arm.db.text(
+            "UPDATE reelbarrow_raw_copy SET document = :document WHERE job_id = :job_id"
+        ),
+        {"job_id": job.job_id, "document": json.dumps(record)},
+    )
+    arm.db.session.commit()
+    if record_of(arm, job) != record:
+        message = f"job {job.job_id}'s record was not replaced"
+        raise RuntimeError(message)
+
+
+def recorded_elsewhere(arm: SimpleNamespace, job: object) -> set[str]:
+    """Return every transcode another successful job's record names.
+
+    A failed job's record can name another's files: job 99 died after its
+    transcodes, which job 103, the same disc, moved over its own.
+    """
+    rows = arm.db.session.execute(
+        arm.db.text(
+            "SELECT document FROM reelbarrow_raw_copy JOIN job USING (job_id)"
+            " WHERE job_id != :job_id AND status = 'success'"
+        ),
+        {"job_id": job.job_id},
+    ).scalars()
+    return {path for row in rows for path in transcodes(json.loads(row)).values()}
+
+
+def config_columns(job: object) -> list[str]:
+    """Return the names of the job's configuration settings."""
+    keys = {"CONFIG_ID", "job_id"}
+    return [c.name for c in job.config.__table__.columns if c.name not in keys]
+
+
+def snapshot(arm: SimpleNamespace, job: object, config: list[str]) -> dict:
+    """Return what a run changes of the job, as it stands.
+
+    Of its configuration, only the settings the run sets: the rest hold ARM's
+    API keys, which have no business in a file of this script's.
+    """
+    tracks = [
+        {c.name: getattr(t, c.name) for c in t.__table__.columns}
+        for t in job.tracks.filter_by(source="HandBrake")
+    ]
+    return {
+        "job": {field: getattr(job, field) for field in JOB_FIELDS},
+        "config": {c: getattr(job.config, c) for c in config},
+        "tracks": tracks,
+        "record": record_of(arm, job),
+    }
+
+
+def put_back(arm: SimpleNamespace, job: object, saved: dict) -> None:
+    """Restore the job to a snapshot."""
+    for field, value in saved["job"].items():
+        setattr(job, field, value)
+    for column, value in saved["config"].items():
+        setattr(job.config, column, value)
+    job.tracks.filter_by(source="HandBrake").delete()
+    for row in saved["tracks"]:
+        track = arm.Track(
+            row["job_id"],
+            row["track_number"],
+            row["length"],
+            row["aspect_ratio"],
+            row["fps"],
+            row["main_feature"],
+            row["source"],
+            row["basename"],
+            row["filename"],
+        )
+        for column, value in row.items():
+            setattr(track, column, value)
+        arm.db.session.add(track)
+    arm.db.session.commit()
+    replace_record(arm, job, saved["record"])
+
+
+def blockers(arm: SimpleNamespace, job: object, record: Record | None) -> list[str]:
+    """Return what stops a run of the job now."""
+    problems = []
+    if job.job_id not in JOBS:
+        problems.append(f"job {job.job_id} is not one of the discs to re-encode")
+    state = read_state(job.job_id)
+    if state is not None and state.get("phase") not in ("finished", "restored"):
+        problems.append(
+            f"its last run is {state['phase']}; see {state_path(job.job_id)}"
+        )
+    if job.status != "success":
+        problems.append(f"the job is {job.status}")
+    problems += [f"busy: {line}" for line in busy()]
+    unfinished = arm.Job.query.filter(arm.Job.status.notin_(["success", "fail"]))
+    problems += [f"job {other.job_id} is {other.status}" for other in unfinished]
+    if record is None:
+        return [*problems, "no raw copy is recorded"]
+    problems += whole(record)
+    try:
+        srcpath = source(record)
+    except ValueError as error:
+        return [*problems, str(error)]
+    if not srcpath.is_dir():
+        problems.append(f"{srcpath} is not there")
+    elif record.get("form") == "dvd-image":
+        problems += numbering(record, [p.name for p in srcpath.iterdir()])
+    return problems
+
+
+def plan(arm: SimpleNamespace, job: object) -> tuple[dict, list[str]]:
+    """Return what a run of the job would do, and what stops it."""
+    record = record_of(arm, job)
+    problems = blockers(arm, job, record)
+    if record is None or any("raw copy is" in p for p in problems):
+        return {}, problems
+    identity = {}
+    if job.job_id in IDENTITY_OF:
+        model = arm.db.session.get(arm.Job, IDENTITY_OF[job.job_id])
+        identity = {field: getattr(model, field) for field in IDENTITY}
+    # The job's copy holds every setting as text.
+    config = {
+        column: arm.config[column]
+        for column in config_columns(job)
+        if column in arm.config
+        and str(getattr(job.config, column)) != str(arm.config[column])
+    }
+    return {
+        "srcpath": str(source(record)),
+        "identity": identity,
+        "config": config,
+        "old": transcodes(record),
+        "old_path": job.path,
+    }, problems
+
+
+def start(arm: SimpleNamespace, job: object) -> int:
+    """Start a run of the job, detached, if nothing stops it."""
+    steps, problems = plan(arm, job)
+    if problems:
+        print("\n".join(problems))
+        return 1
+    command = [sys.executable, str(Path(__file__).resolve()), str(job.job_id)]
+    cpus = os.cpu_count() or 1
+    if cpus > 1:
+        command = ["taskset", "-c", f"1-{cpus - 1}", *command]
+    # What the run prints before its log is open, or a crash in ARM's import,
+    # would otherwise go nowhere.
+    STATE.mkdir(parents=True, exist_ok=True)
+    output = STATE / f"job-{job.job_id}.out"
+    with Path(os.devnull).open("rb") as null, output.open("ab") as out:
+        subprocess.Popen(
+            [*command, "--detached"],
+            stdin=null,
+            stdout=out,
+            stderr=out,
+            start_new_session=True,
+        )
+    print(f"started job {job.job_id} from {steps['srcpath']}; its output: {output}")
+    print(f"its state is in {state_path(job.job_id)}")
+    return 0
+
+
+def log_to(arm: SimpleNamespace, job: object) -> Path:
+    """Log to the job's log with `_reencode` added; return its path."""
+    stem = Path(job.logfile or f"job-{job.job_id}.log").stem
+    path = Path(arm.config["LOGPATH"]) / f"{stem}_reencode.log"
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG)
+    for handler in list(root.handlers):
+        root.removeHandler(handler)
+    handler = logging.FileHandler(path)
+    handler.setFormatter(arm.logger.long_formatter)
+    root.addHandler(handler)
+    for noisy in ("apprise", "requests", "urllib3"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    return path
+
+
+def folders(arm: SimpleNamespace, job: object, stage: str) -> tuple[Path, Path]:
+    """Return the scratch folder to encode into and the new completed folder."""
+    kind = arm.utils.convert_job_type(job.video_type)
+    title = arm.utils.fix_job_title(job)
+    scratch = Path(arm.config["TRANSCODE_PATH"], kind, f"{title}_reencode_{stage}")
+    final = Path(arm.config["COMPLETED_PATH"], kind, title)
+    if final.exists():
+        final = final.with_name(f"{final.name}_{stage}")
+    return scratch, final
+
+
+def prepare(arm: SimpleNamespace, job: object, state: dict) -> None:
+    """Give the job its identity, today's configuration and a clean record."""
+    import psutil  # noqa: PLC0415 - ARM's, in its container only
+
+    log = logging.getLogger(__name__)
+    for field, value in state["identity"].items():
+        setattr(job, field, value)
+        setattr(job, f"{field}_manual", value)
+    if state["identity"]:
+        job.hasnicetitle = True
+        log.info("Identity: %s", state["identity"])
+    for column, value in state["config"].items():
+        log.info("Config %s: %r", column, value)
+        setattr(job.config, column, value)
+    # ARM fails an unfinished job whose pid is gone, as a new disc's job does
+    # on starting; this one's is this process.
+    job.pid = os.getpid()
+    job.pid_hash = hash(psutil.Process(job.pid))
+    job.errors = None
+    job.tracks.filter_by(source="HandBrake").delete()
+    arm.db.session.commit()
+    replace_record(arm, job, reset_record(state["saved"]["record"]))
+
+
+def encode(arm: SimpleNamespace, job: object, state: dict) -> dict[int, str]:
+    """Run ARM's transcode and move; return the transcodes recorded."""
+    scratch, final = Path(state["scratch"]), Path(state["final"])
+    arm.utils.database_updater({"path": str(final)}, job)
+    arm.handbrake.handbrake_all(state["srcpath"], str(scratch), state["log"], job)
+    arm.db.session.commit()
+    arm.arm_ripper.move_files_post(str(scratch), job)
+    left = [p.name for p in scratch.iterdir()]
+    if left:
+        message = f"{scratch} still holds {left}"
+        raise RuntimeError(message)
+    scratch.rmdir()
+    new = transcodes(record_of(arm, job))
+    if not new:
+        message = "no transcode is recorded"
+        raise RuntimeError(message)
+    job.status = "success"
+    arm.db.session.commit()
+    return new
+
+
+def undo(arm: SimpleNamespace, job: object, state: dict) -> None:
+    """Restore the job and remove what its run made."""
+    put_back(arm, job, state["saved"])
+    for folder in (state.get("scratch"), state.get("final")):
+        if folder and Path(folder).is_dir():
+            shutil.rmtree(folder)
+            print(f"removed {folder}")
+
+
+def run(arm: SimpleNamespace, job: object) -> int:
+    """Re-encode the job; return the exit status."""
+    steps, problems = plan(arm, job)
+    if problems:
+        print("\n".join(problems))
+        return 1
+    stage = str(round(datetime.datetime.now(datetime.timezone.utc).timestamp() * 100))
+    state = {
+        "phase": "running",
+        "started": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "saved": snapshot(arm, job, list(steps["config"])),
+        **steps,
+    }
+    scratch, final = folders(arm, job, stage)
+    log = log_to(arm, job)
+    state |= {"scratch": str(scratch), "final": str(final), "log": str(log)}
+    write_state(job.job_id, state)
+
+    def stop(_signal: int, _frame: object) -> None:
+        message = "Received SIGTERM"
+        raise arm.utils.RipperException(message)
+
+    signal.signal(signal.SIGTERM, stop)
+    logger = logging.getLogger(__name__)
+    try:
+        logger.info("Re-encoding job %s from %s", job.job_id, steps["srcpath"])
+        prepare(arm, job, state)
+        scratch.mkdir(parents=True)
+        final.mkdir(parents=True)
+        new = encode(arm, job, state)
+    except BaseException as error:
+        logger.exception("Re-encode of job %s failed; restoring it", job.job_id)
+        arm.db.session.rollback()
+        undo(arm, job, state)
+        state |= {"phase": "restored", "error": repr(error)}
+        write_state(job.job_id, state)
+        arm.utils.notify(
+            job,
+            arm.constants.NOTIFY_TITLE,
+            f"Re-encode of job {job.job_id} failed and was undone: {error}",
+        )
+        return 1
+    state |= {"phase": "encoded", "new": new}
+    write_state(job.job_id, state)
+    logger.info("Re-encode of job %s complete: %s", job.job_id, new)
+    arm.utils.notify(
+        job,
+        arm.constants.NOTIFY_TITLE,
+        f"Re-encode of job {job.job_id} complete: {len(new)} transcodes,"
+        f" {len(steps['old'])} before. Check it before the next.",
+    )
+    return 0
+
+
+def probe(path: Path) -> dict:
+    """Return ffprobe's account of a file's streams and length."""
+    found = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            (
+                "format=duration"
+                ":stream=codec_type,codec_name,channels:stream_disposition=default"
+            ),
+            "-of",
+            "json",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(found.stdout)
+
+
+def length(path: Path) -> float | None:
+    """Return a file's length in seconds, or None if it can't be read."""
+    with contextlib.suppress(subprocess.CalledProcessError, KeyError, ValueError):
+        return float(probe(path)["format"]["duration"])
+    return None
+
+
+def title_problems(
+    path: Path, before: str | None, encode: dict | None, context: dict
+) -> list[str]:
+    """Return how one new transcode fails its checks."""
+    if not path.is_file():
+        return ["not there"]
+    if context["final"] not in path.parents:
+        return [f"outside {context['final']}"]
+    streams = probe(path)
+    problems = (
+        ["no encode of it in the log"]
+        if encode is None
+        else encode_problems(
+            encode, context["disctype"], context["options"], streams["streams"]
+        )
+    )
+    old = Path(before) if before else None
+    problem = duration_problem(
+        float(streams["format"]["duration"]),
+        length(old) if old and old.is_file() else None,
+    )
+    return [*problems, problem] if problem else problems
+
+
+def check(arm: SimpleNamespace, job: object) -> int:
+    """Check the run's transcodes; return the exit status."""
+    state = read_state(job.job_id)
+    if state is None or state.get("phase") not in ("encoded", "checked"):
+        print(f"no finished run of job {job.job_id} to check")
+        return 1
+    new = transcodes(record_of(arm, job))
+    old = {int(k): v for k, v in state["old"].items()}
+    log = Path(state["log"]).read_text(errors="replace")
+    by_output = {Path(e["output"]).name: e for e in encodes(log)}
+    preset = json.loads(PRESET.read_text())["PresetList"][0]
+    context = {
+        "final": Path(state["final"]),
+        "disctype": job.disctype,
+        "options": preset["VideoOptionExtra"],
+    }
+    failed = False
+    for number, path in sorted(new.items()):
+        problems = title_problems(
+            Path(path), old.get(number), by_output.get(Path(path).name), context
+        )
+        failed |= bool(problems)
+        print(f"title {number}: {'; '.join(problems) or 'ok'}  {path}")
+    recorded = {Path(path) for path in new.values()}
+    for stray in sorted(set(context["final"].rglob("*.mkv")) - recorded):
+        failed = True
+        print(f"not recorded: {stray}")
+    print(f"titles: {len(new)} now, {len(old)} before")
+    print(f"  only before: {sorted(set(old) - set(new))}")
+    print(f"  only now:    {sorted(set(new) - set(old))}")
+    for line in re.findall(r"handbrake_all: (Track #\d+ of \d+\. It .*)", log):
+        print(f"  {line}")
+    if failed:
+        print("FAILED")
+        return 1
+    state["phase"] = "checked"
+    write_state(job.job_id, state)
+    print("PASSED")
+    return 0
+
+
+def finish(arm: SimpleNamespace, job: object) -> int:
+    """Delete the old transcodes of a checked run; return the exit status."""
+    state = read_state(job.job_id)
+    if state is None or state.get("phase") != "checked":
+        print(f"job {job.job_id} has no checked run; run --check first")
+        return 1
+    completed = Path(arm.config["COMPLETED_PATH"])
+    record = record_of(arm, job)
+    old = {int(k): v for k, v in state["old"].items()}
+    keep = set(transcodes(record).values()) | recorded_elsewhere(arm, job)
+    doomed, shared = to_delete(old, keep, completed)
+    for path in shared:
+        print(f"kept {path}: another job's record names it")
+    for path in doomed:
+        if path.is_file():
+            path.unlink()
+            print(f"deleted {path}")
+    for folder in emptied(doomed, completed):
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+            print(f"removed {folder}")
+    # A job keeping its identity takes its old folder's name back, once that
+    # folder is gone. One given a new identity keeps the folder named for it.
+    before, final = Path(state["old_path"]), Path(state["final"])
+    if (
+        not state["identity"]
+        and before != final
+        and before.parent == final.parent
+        and not before.exists()
+    ):
+        final.rename(before)
+        for title in record.get("titles") or []:
+            if title.get("transcode"):
+                title["transcode"] = moved(title["transcode"], final, before)
+        save_record(arm, job, titles=record["titles"])
+        arm.utils.database_updater({"path": str(before)}, job)
+        state["final"] = str(before)
+        print(f"renamed {final} to {before}")
+    state["phase"] = "finished"
+    write_state(job.job_id, state)
+    return 0
+
+
+def restore(arm: SimpleNamespace, job: object) -> int:
+    """Undo a run that was killed before it could undo itself."""
+    state = read_state(job.job_id)
+    if state is None or state.get("phase") != "running":
+        print(f"job {job.job_id} has no run to restore")
+        return 1
+    if busy():
+        print("a HandBrake or MakeMKV process is still running")
+        return 1
+    undo(arm, job, state)
+    state["phase"] = "restored"
+    write_state(job.job_id, state)
+    return 0
+
+
+def describe(arm: SimpleNamespace, job: object) -> int:
+    """Print what a run of the job would do; return the exit status."""
+    steps, problems = plan(arm, job)
+    print(f"job {job.job_id}: {job.label}, {job.disctype}, {job.video_type}")
+    state = read_state(job.job_id)
+    if state:
+        print(f"last run: {state['phase']}")
+    for key, value in steps.items():
+        print(f"{key}: {value}")
+    print("\n".join(problems) or "ready")
+    return 1 if problems else 0
+
+
+def main(argv: list[str]) -> int:
+    """Run the mode asked for."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("job", type=int)
+    modes = {
+        "run": start,
+        "detached": run,
+        "check": check,
+        "finish": finish,
+        "restore": restore,
+    }
+    group = parser.add_mutually_exclusive_group()
+    for name in modes:
+        group.add_argument(f"--{name}", action="store_true")
+    args = parser.parse_args(argv)
+    # ARM logs its start-up at DEBUG to the terminal; a run logs to its file.
+    with contextlib.redirect_stderr(io.StringIO()):
+        arm = arm_modules()
+    logging.getLogger().setLevel(logging.WARNING)
+    with arm.app.app_context():
+        job = arm.db.session.get(arm.Job, args.job)
+        if job is None:
+            print(f"no job {args.job}")
+            return 1
+        action = next((f for name, f in modes.items() if getattr(args, name)), describe)
+        return action(arm, job)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

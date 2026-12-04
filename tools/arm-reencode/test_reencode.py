@@ -1,0 +1,400 @@
+"""Tests for reencode.py's own logic; what it calls of ARM is ARM's.
+
+The log is shaped after job 105's and job 104's: ARM's command line, then
+HandBrake's scan of the title and its job as JSON, appended to the same file.
+"""
+
+import json
+import unittest
+from pathlib import Path
+from typing import ClassVar
+
+import reencode
+
+OPTIONS = "lp=3:enable-variance-boost=1:enable-qm=1"
+COMPLETED = Path("/root/video/completed")
+
+
+def command(output: str, audio: str, rates: str, names: str) -> str:
+    return (
+        "2026-11-30 18:57:48 ARM: DEBUG: handbrake.run_handbrake_command:"
+        " Sending command: nice HandBrakeCLI -i /root/video/raw/Disc"
+        f" -o '{output}' --preset \"vulcanus-handbrake-preset\" -t 3"
+        f" --audio {audio} --aencoder opus,opus --mixdown 7point1,7point1"
+        f" --ab {rates} --aname {names}"
+        " --preset-import-file /etc/arm/config/vulcanus-handbrake-preset.json"
+        " --subtitle-default=none >> /root/logs/DISC.log 2>&1\n"
+    )
+
+
+def scan(*tracks: str) -> str:
+    listed = "".join(f"    + {n}, {t}\n" for n, t in enumerate(tracks, 1))
+    return (
+        "+ title 3:\n"
+        "  + chapters:\n"
+        "    + 1: duration 00:11:03\n"
+        f"  + audio tracks:\n{listed}"
+        "  + subtitle tracks:\n"
+        "    + 1, English (PGS)\n"
+        "[00:09:52] 1 job(s) to process\n"
+    )
+
+
+def job(tracks: list[int], rates: list[int], quality: float = 26.0) -> str:
+    body = {
+        "Audio": {
+            "AudioList": [
+                {"Track": t - 1, "Bitrate": r}
+                for t, r in zip(tracks, rates, strict=True)
+            ]
+        },
+        "Video": {"Quality": quality, "Tune": "psnr", "Options": OPTIONS},
+    }
+    return f"[00:09:52] json job:\n{json.dumps(body, indent=4)}\n[00:09:52] OS: Linux\n"
+
+
+DTS_CORE = "English (DTS, 5.1 ch, 1536 kbps) (iso639-2: eng), 48000Hz"
+DTS_HD = "English (DTS-HD MA, 5.1 ch) (iso639-2: eng)"
+COMMENTARY = "English (AC3, 2.0 ch, 192 kbps) (iso639-2: eng), 48000Hz"
+
+
+def stream(channels: int, *, default: bool = False) -> dict:
+    return {
+        "codec_type": "audio",
+        "codec_name": "opus",
+        "channels": channels,
+        "disposition": {"default": int(default)},
+    }
+
+
+class Log(unittest.TestCase):
+    def test_reads_each_encode_with_its_scan_and_job(self) -> None:
+        log = (
+            command("/t/title_3.mkv", "2,3", "320,192", "'Surround 5.1',Stereo")
+            + scan(DTS_CORE, DTS_HD, COMMENTARY)
+            + job([2, 3], [320, 192])
+            + command("/t/title_8.mkv", "1", "192", "Stereo")
+            + scan(COMMENTARY)
+            + job([1], [192])
+        )
+        first, second = reencode.encodes(log)
+        self.assertEqual(first["output"], "/t/title_3.mkv")
+        self.assertEqual(first["audio"], {"audio": ["2", "3"], "ab": ["320", "192"]})
+        self.assertEqual(first["tracks"], {1: DTS_CORE, 2: DTS_HD, 3: COMMENTARY})
+        self.assertEqual(first["job"]["Video"]["Quality"], 26.0)
+        self.assertEqual(second["tracks"], {1: COMMENTARY})
+
+    def test_the_subtitle_list_is_not_audio(self) -> None:
+        self.assertEqual(reencode.scanned_audio(scan(COMMENTARY)), {1: COMMENTARY})
+
+    def test_an_encode_that_never_started_has_no_job(self) -> None:
+        log = command("/t/title_3.mkv", "1", "192", "Stereo") + scan(COMMENTARY)
+        (only,) = reencode.encodes(log)
+        self.assertIsNone(only["job"])
+        problems = reencode.encode_problems(only, "bluray", OPTIONS, [])
+        self.assertEqual(problems, ["no json job in the log"])
+
+
+class Encode(unittest.TestCase):
+    def encode(
+        self, audio: str, rates: str, ran: list[int], quality: float = 26.0
+    ) -> dict:
+        log = (
+            command("/t/title_3.mkv", audio, rates, "x")
+            + scan(DTS_CORE, DTS_HD, COMMENTARY)
+            + job(ran, [int(r) for r in rates.split(",")], quality)
+        )
+        return reencode.encodes(log)[0]
+
+    def test_the_lossless_track_first_and_the_core_left_out_passes(self) -> None:
+        encode = self.encode("2,3", "320,192", [2, 3])
+        streams = [stream(6, default=True), stream(2)]
+        self.assertEqual(
+            reencode.encode_problems(encode, "bluray", OPTIONS, streams), []
+        )
+
+    def test_a_core_kept_is_found(self) -> None:
+        encode = self.encode("1,2,3", "320,320,192", [1, 2, 3])
+        streams = [stream(6, default=True), stream(6), stream(2)]
+        problems = reencode.encode_problems(encode, "bluray", OPTIONS, streams)
+        self.assertIn("audio 1 is the core of 2", problems)
+        self.assertIn("the first audio is 1, not lossless 2", problems)
+
+    def test_the_old_preset_is_found(self) -> None:
+        encode = self.encode("2,3", "320,192", [2, 3], quality=30.0)
+        streams = [stream(6, default=True), stream(2)]
+        problems = reencode.encode_problems(encode, "bluray", OPTIONS, streams)
+        self.assertEqual(problems, ["quality 30.0, not 26.0"])
+
+    def test_a_dvd_wants_its_own_quality(self) -> None:
+        encode = self.encode("2,3", "320,192", [2, 3], quality=26.0)
+        streams = [stream(6, default=True), stream(2)]
+        problems = reencode.encode_problems(encode, "dvd", OPTIONS, streams)
+        self.assertEqual(problems, ["quality 26.0, not 24.0"])
+
+    def test_audio_left_to_the_preset_is_found(self) -> None:
+        log = (
+            "Sending command: nice HandBrakeCLI -i /r -o '/t/title_3.mkv' -t 3"
+            " --preset-import-file p.json >> l 2>&1\n"
+            + scan(COMMENTARY)
+            + job([1], [192])
+        )
+        problems = reencode.encode_problems(
+            reencode.encodes(log)[0], "bluray", OPTIONS, [stream(2, default=True)]
+        )
+        self.assertIn("the audio was left to the preset", problems)
+
+    def test_a_downmixed_or_unflagged_first_track_is_found(self) -> None:
+        encode = self.encode("2,3", "320,192", [2, 3])
+        streams = [stream(2), stream(2, default=True)]
+        problems = reencode.encode_problems(encode, "bluray", OPTIONS, streams)
+        self.assertIn("audio stream 1 has 2 channels at 320 kb/s", problems)
+        self.assertIn("the first audio has 2 channels, its source 6", problems)
+        self.assertIn("audio default flags [0, 1], not the first alone", problems)
+
+    def test_a_core_is_only_one_in_its_lossless_tracks_language(self) -> None:
+        french = "Francais (AC3, 5.1 ch, 448 kbps) (iso639-2: fra), 48000Hz"
+        log = (
+            command("/t/title_3.mkv", "1,2", "320,320", "x")
+            + scan(DTS_HD, french, "Francais (TrueHD, 5.1 ch) (iso639-2: fra)")
+            + job([1, 2], [320, 320])
+        )
+        problems = reencode.chosen_problems(reencode.encodes(log)[0], [1, 2])
+        self.assertIn("audio 2 is the core of 3", problems)
+        log = log.replace("Francais (AC3", "English (AC3")
+        self.assertEqual(reencode.chosen_problems(reencode.encodes(log)[0], [1, 2]), [])
+
+
+class Atmos(unittest.TestCase):
+    # A New Era's (job 78) title 57, as HandBrake scans it.
+    TRACKS = (
+        "English (AC3, 5.1 ch, 448 kbps) (iso639-2: eng), 48000Hz, 448000bps",
+        "English (Dolby TrueHD + Dolby Atmos, 7.1 ch) (iso639-2: eng)",
+        "espa\u00f1ol (AC3, 5.1 ch, 640 kbps) (iso639-2: spa), 48000Hz, 640000bps",
+    )
+
+    def encode(self, audio: str, rates: str) -> dict:
+        log = (
+            command("/t/title_57.mkv", audio, rates, "x")
+            + scan(*self.TRACKS)
+            + job(
+                [int(a) for a in audio.split(",")], [int(r) for r in rates.split(",")]
+            )
+        )
+        return reencode.encodes(log)[0]
+
+    def test_the_atmos_track_first_passes(self) -> None:
+        encode = self.encode("2,3", "384,320")
+        streams = [stream(8, default=True), stream(6)]
+        self.assertEqual(
+            reencode.encode_problems(encode, "bluray", OPTIONS, streams), []
+        )
+
+    def test_its_core_kept_is_found(self) -> None:
+        encode = self.encode("1,2,3", "320,384,320")
+        streams = [stream(6, default=True), stream(8), stream(6)]
+        problems = reencode.encode_problems(encode, "bluray", OPTIONS, streams)
+        self.assertIn("audio 1 is the core of 2", problems)
+        self.assertIn("the first audio is 1, not lossless 2", problems)
+
+
+class Bitrate(unittest.TestCase):
+    def test_each_layout_at_its_edge(self) -> None:
+        expected = {1: 96, 2: 192, 3: 320, 6: 320, 7: 384, 8: 384, 9: None}
+        for channels, rate in expected.items():
+            with self.subTest(channels=channels):
+                self.assertEqual(reencode.bitrate(channels), rate)
+
+    def test_channels_count_the_lfe(self) -> None:
+        self.assertEqual(reencode.channels(DTS_HD), 6)
+        self.assertEqual(reencode.channels("English (TrueHD, 7.1 ch)"), 8)
+        self.assertIsNone(reencode.channels("English (DTS-HD MA)"))
+
+
+class Duration(unittest.TestCase):
+    def test_a_second_apart_passes_and_more_fails(self) -> None:
+        self.assertIsNone(reencode.duration_problem(5561.756, 5562.756))
+        self.assertIsNotNone(reencode.duration_problem(5561.756, 5562.766))
+
+    def test_a_title_with_no_old_transcode_needs_only_a_duration(self) -> None:
+        self.assertIsNone(reencode.duration_problem(641.0, None))
+        self.assertEqual(reencode.duration_problem(None, None), "no duration")
+
+
+class Record(unittest.TestCase):
+    # HandBrake numbers titles/ by name, so its featurettes, B and D, come
+    # before the documentary's E parts: 1 and 2 to the disc's 5 and 17.
+    DVD: ClassVar[dict] = {
+        "folder": "/root/video/raw/Robin Hood",
+        "form": "dvd-image",
+        "check": {"sizes": "passed", "hashes": "passed"},
+        "titles_compared": True,
+        "orders": [],
+        "titles": [
+            {
+                "handbrake_title": 3,
+                "disc_title": 1,
+                "extracted": "/root/video/raw/Robin Hood/titles/E1_t00.mkv",
+                "transcode": f"{COMPLETED}/movies/Robin Hood (2010)/title_3.mkv",
+                "reason": None,
+                "interleaved": False,
+                "parts": [{"disc_title": 2, "start": 0.0}],
+            },
+            {
+                "handbrake_title": 4,
+                "disc_title": 2,
+                "extracted": "/root/video/raw/Robin Hood/titles/E2_t01.mkv",
+                "transcode": None,
+                "reason": "played_by_kept_titles",
+                "played_by": {"disc_title": 1},
+            },
+            {
+                "handbrake_title": 1,
+                "disc_title": 5,
+                "extracted": "/root/video/raw/Robin Hood/titles/B3_t04.mkv",
+                "transcode": f"{COMPLETED}/movies/Robin Hood (2010)/extras/title_1.mkv",
+                "reason": None,
+            },
+            {
+                "handbrake_title": 2,
+                "disc_title": 17,
+                "extracted": "/root/video/raw/Robin Hood/titles/D1_t05.mkv",
+                "transcode": None,
+                "reason": "played_by_kept_titles",
+            },
+            {
+                "handbrake_title": None,
+                "disc_title": 9,
+                "transcode": None,
+                "reason": "not_extracted",
+            },
+        ],
+    }
+
+    def test_a_reset_keeps_what_the_disc_is_and_drops_what_was_compared(self) -> None:
+        reset = reencode.reset_record(self.DVD)
+        self.assertNotIn("titles_compared", reset)
+        self.assertNotIn("orders", reset)
+        self.assertEqual(
+            reset["titles"],
+            [
+                {
+                    "handbrake_title": 3,
+                    "disc_title": 1,
+                    "extracted": "/root/video/raw/Robin Hood/titles/E1_t00.mkv",
+                },
+                {
+                    "handbrake_title": 4,
+                    "disc_title": 2,
+                    "extracted": "/root/video/raw/Robin Hood/titles/E2_t01.mkv",
+                },
+                {
+                    "handbrake_title": 1,
+                    "disc_title": 5,
+                    "extracted": "/root/video/raw/Robin Hood/titles/B3_t04.mkv",
+                },
+                {
+                    "handbrake_title": 2,
+                    "disc_title": 17,
+                    "extracted": "/root/video/raw/Robin Hood/titles/D1_t05.mkv",
+                },
+                {
+                    "handbrake_title": None,
+                    "disc_title": 9,
+                    "transcode": None,
+                    "reason": "not_extracted",
+                },
+            ],
+        )
+        self.assertTrue(self.DVD["titles_compared"], "the saved record is unchanged")
+
+    def test_transcodes_are_the_titles_with_one(self) -> None:
+        self.assertEqual(
+            reencode.transcodes(self.DVD),
+            {
+                3: f"{COMPLETED}/movies/Robin Hood (2010)/title_3.mkv",
+                1: f"{COMPLETED}/movies/Robin Hood (2010)/extras/title_1.mkv",
+            },
+        )
+        self.assertEqual(reencode.transcodes(None), {})
+
+    def test_a_dvd_is_encoded_from_its_titles_and_a_bluray_from_its_backup(
+        self,
+    ) -> None:
+        self.assertEqual(
+            reencode.source(self.DVD), Path("/root/video/raw/Robin Hood/titles")
+        )
+        bluray = {"folder": "/root/video/raw/Downton Abbey", "form": "bluray-backup"}
+        self.assertEqual(reencode.source(bluray), Path("/root/video/raw/Downton Abbey"))
+        with self.assertRaises(ValueError):
+            reencode.source({"folder": "/r", "form": "mkv-titles"})
+
+    def test_only_a_copy_that_passed_both_checks_is_whole(self) -> None:
+        self.assertEqual(reencode.whole(self.DVD), [])
+        self.assertEqual(
+            reencode.whole({"check": {"sizes": "passed", "hashes": "not_run"}}),
+            ["check hashes not_run"],
+        )
+        self.assertEqual(
+            reencode.whole({"check": {"sizes": "passed"}}),
+            ["checks ['sizes'], not sizes and hashes"],
+        )
+
+    def test_titles_renumbered_by_a_file_added_are_found(self) -> None:
+        names = ["E2_t01.mkv", "D1_t05.mkv", "E1_t00.mkv", "B3_t04.mkv", "x.txt"]
+        self.assertEqual(reencode.numbering(self.DVD, names), [])
+        self.assertNotEqual(reencode.numbering(self.DVD, ["C.mkv", *names]), [])
+        self.assertNotEqual(reencode.numbering(self.DVD, names[1:]), [])
+
+
+class OldTranscodes(unittest.TestCase):
+    OLD: ClassVar[dict[int, str]] = {
+        2: str(COMPLETED / "movies/Promo (2013)/extras/title_2.mkv"),
+        6: str(COMPLETED / "movies/Promo (2013)/title_6.mkv"),
+        9: "/root/video/raw/Promo/title_9.mkv",
+    }
+
+    def test_only_old_files_under_completed_and_named_by_none_are_deleted(
+        self,
+    ) -> None:
+        doomed, shared = reencode.to_delete(self.OLD, {self.OLD[6]}, COMPLETED)
+        self.assertEqual(doomed, [Path(self.OLD[2])])
+        self.assertEqual(shared, [Path(self.OLD[6])])
+
+    def test_a_movies_folder_empties_after_its_extras(self) -> None:
+        self.assertEqual(
+            reencode.emptied([Path(self.OLD[2]), Path(self.OLD[6])], COMPLETED),
+            [
+                COMPLETED / "movies/Promo (2013)/extras",
+                COMPLETED / "movies/Promo (2013)",
+            ],
+        )
+
+    def test_a_series_folder_empties_but_never_its_type_folder(self) -> None:
+        episode = COMPLETED / "tv/Show (2010-2015)/title_2.mkv"
+        self.assertEqual(
+            reencode.emptied([episode], COMPLETED), [COMPLETED / "tv/Show (2010-2015)"]
+        )
+
+    def test_a_renamed_folder_moves_its_transcodes(self) -> None:
+        self.assertEqual(
+            reencode.moved(
+                str(COMPLETED / "tv/Show_1/title_2.mkv"),
+                COMPLETED / "tv/Show_1",
+                COMPLETED / "tv/Show",
+            ),
+            str(COMPLETED / "tv/Show/title_2.mkv"),
+        )
+        with self.assertRaises(ValueError):
+            reencode.moved("/elsewhere/title_2.mkv", COMPLETED / "tv/Show_1", COMPLETED)
+
+
+class Discs(unittest.TestCase):
+    def test_the_twenty_one_discs(self) -> None:
+        self.assertEqual(len(reencode.JOBS), 21)
+        self.assertTrue(set(reencode.IDENTITY_OF) <= reencode.JOBS)
+        self.assertTrue(set(reencode.IDENTITY_OF.values()) <= reencode.JOBS)
+
+
+if __name__ == "__main__":
+    unittest.main()
