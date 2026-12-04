@@ -156,8 +156,9 @@ nothing:
     two cases are what the removal gives up, by the user's choice: a
     re-ripped disc ARM can't identify takes its correction again by hand.
 14. **TheDiscDB, by content hash, is asked first.** PR #50 reads the hash
-    while `identify()` has the disc mounted and keeps it per job
-    (`_arm_content_hashes`, in `arm-raw-copy.py`); this asks TheDiscDB's
+    while `identify()` has the disc mounted and keeps it per job, read back
+    through `utils.arm_disc_identity(job)` (in `arm-raw-copy.py`); this asks
+    TheDiscDB's
     GraphQL (`https://thediscdb.com/graphql`, no key) for every media item
     with a release holding a disc of that hash, and takes the item when all
     the records name one: its title, year, type (`Movie` or `Series`) and
@@ -251,8 +252,11 @@ which would lose about ten DVDs only the CRC64 database knows.
 
 - **PR #50 lands first** (the user, 2026-12-04), so it is reviewed and
   checked in production on its own, and every disc ripped meanwhile records
-  its hash. Rule 14 reads the hash it keeps per job, through
-  `utils._arm_content_hashes`, and does not compute it again. PR #50's edit
+  its hash. Rule 14 reads the hash it keeps per job through
+  `utils.arm_disc_identity(job)`, its `thediscdb_content_hash` or nothing,
+  and does not compute it again. A function another file calls is public,
+  without the `_arm_` prefix (the user, on PR #50); the dict behind it stays
+  private. PR #50's edit
   `content-hash-identify` rewrites the `if mounted:` block of `identify()`,
   so an edit of this project's touching that block matches the text as
   PR #50 leaves it, and its tests stub the call it adds. Rule 14's lookup goes
