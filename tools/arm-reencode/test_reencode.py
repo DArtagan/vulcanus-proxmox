@@ -5,9 +5,11 @@ HandBrake's scan of the title and its job as JSON, appended to the same file.
 """
 
 import json
+import subprocess
 import unittest
 from pathlib import Path
 from typing import ClassVar
+from unittest import mock
 
 import reencode
 
@@ -387,6 +389,118 @@ class OldTranscodes(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             reencode.moved("/elsewhere/title_2.mkv", COMPLETED / "tv/Show_1", COMPLETED)
+
+
+class Status(unittest.TestCase):
+    # Shaped after job 78's log: a title too short, the film, HandBrake's
+    # progress rewritten in place, and a skip.
+    LOG = (
+        "2026-12-03 16:02:53 ARM: INFO: handbrake.handbrake_all: Track #2 of 116."
+        " Length (14) is less than minimum length (420). Skipping...\n"
+        "2026-12-03 16:02:53 ARM: INFO: handbrake.handbrake_all: Processing track"
+        " #57 of 116. Length is 7472 seconds.\n"
+        "[16:02:54] Skipping subtitle scan.  No suitable subtitle tracks.\n"
+        "2026-12-03 16:02:53 ARM: INFO: handbrake.handbrake_all: Track #58 of 116."
+        " It is played whole by title 57. Skipping...\n"
+        "Encoding: task 2 of 2, 16.02 % (13.66 fps)\r"
+        "Encoding: task 2 of 2, 16.04 % (13.66 fps, ETA 03h49m05s)\r"
+    )
+
+    def test_titles_taken_and_skipped_are_events_and_short_ones_are_not(
+        self,
+    ) -> None:
+        lines = reencode.progress(self.LOG)
+        self.assertEqual(len(lines), 3)
+        self.assertIn("Processing track #57", lines[0])
+        self.assertIn("played whole by title 57", lines[1])
+
+    def test_the_progress_is_the_latest_rewrite(self) -> None:
+        self.assertEqual(
+            reencode.progress(self.LOG)[-1],
+            "Encoding: task 2 of 2, 16.04 % (13.66 fps, ETA 03h49m05s)",
+        )
+
+    def test_a_log_line_run_onto_the_progress_is_left_off(self) -> None:
+        log = (
+            "Encoding: task 2 of 2, 99.83 % (8.21 fps, ETA 00h00m07s)"
+            "[21:23:54] mux: track 0, 13570 frames\n"
+        )
+        self.assertEqual(
+            reencode.progress(log),
+            ["Encoding: task 2 of 2, 99.83 % (8.21 fps, ETA 00h00m07s)"],
+        )
+
+    def test_a_log_with_no_encode_yet_has_no_progress(self) -> None:
+        self.assertEqual(reencode.progress("nothing yet\n"), [])
+
+    def test_how_a_run_ended_is_an_event(self) -> None:
+        log = "x ARM: INFO: reencode.run: Re-encode of job 78 complete: {}\n"
+        self.assertEqual(reencode.progress(log), [log.strip()])
+
+    def test_the_phase_is_read_from_the_first_line(self) -> None:
+        self.assertEqual(reencode.phase_of("phase running\nmore"), "running")
+        self.assertEqual(
+            reencode.phase_of("phase restored RuntimeError('x')"), "restored"
+        )
+        self.assertIsNone(reencode.phase_of("error: unable to upgrade connection"))
+        self.assertIsNone(reencode.phase_of(""))
+
+
+class Watch(unittest.TestCase):
+    """--watch, with the pod and the clock stood in for."""
+
+    def watch(self, phases: list[object], seconds: int = 3600) -> list[list[str]]:
+        calls: list[list[str]] = []
+        now = [0.0]
+        looks = iter(phases)
+
+        def remote(arguments: list[str], *, capture: bool = False) -> object:
+            calls.append(arguments)
+            if not capture:
+                return subprocess.CompletedProcess(arguments, 0)
+            phase = next(looks)
+            if isinstance(phase, Exception):
+                raise phase
+            return subprocess.CompletedProcess(arguments, 0, f"phase {phase}\n")
+
+        def sleep(seconds: float) -> None:
+            now[0] += seconds
+
+        def monotonic() -> float:
+            return now[0]
+
+        with (
+            mock.patch.object(reencode, "remote", remote),
+            mock.patch.object(reencode.time, "monotonic", monotonic),
+            mock.patch.object(reencode.time, "sleep", sleep),
+        ):
+            reencode.watch(78, seconds)
+        self.elapsed = now[0]
+        return calls
+
+    def test_it_stops_when_the_run_leaves_running(self) -> None:
+        calls = self.watch(["running", "running", "encoded"])
+        self.assertEqual(len(calls), 4, "three looks, then the report")
+        self.assertEqual(self.elapsed, 2 * reencode.POLL_SECONDS)
+
+    def test_it_reports_at_its_limit_while_still_running(self) -> None:
+        limit = reencode.WATCH_SECONDS
+        calls = self.watch(["running"] * 100, seconds=limit)
+        self.assertEqual(self.elapsed, limit)
+        self.assertLess(limit, 50 * 60, "within the 50 minutes asked for")
+        self.assertEqual(calls[-1], ["78", "--status"])
+
+    def test_a_run_not_yet_written_is_given_one_more_look(self) -> None:
+        calls = self.watch(["none", "running", "encoded"])
+        self.assertEqual(len(calls), 4)
+
+    def test_a_run_that_never_appears_is_reported_after_two_looks(self) -> None:
+        calls = self.watch(["none", "none"])
+        self.assertEqual(len(calls), 3)
+
+    def test_a_failed_look_is_waited_past(self) -> None:
+        calls = self.watch([RuntimeError("not one running ARM pod"), "encoded"])
+        self.assertEqual(len(calls), 3)
 
 
 class Discs(unittest.TestCase):

@@ -1,14 +1,21 @@
 """Re-encode a finished ARM job from its raw copy, as ARM would encode it today.
 
-Run inside ARM's container, one job at a time, while ARM is idle:
+One job at a time, while ARM is idle, from a checkout with kubectl:
 
-    kubectl cp tools/arm-reencode/reencode.py \
-        automatic-ripping-machine/<pod>:/tmp/reencode.py -c automatic-ripping-machine
-    python3 /tmp/reencode.py <job>            # what a run would do; changes nothing
-    python3 /tmp/reencode.py <job> --run      # starts the run, detached
-    python3 /tmp/reencode.py <job> --check    # the new transcodes, checked
-    python3 /tmp/reencode.py <job> --finish   # deletes the old, once checked
-    python3 /tmp/reencode.py <job> --restore  # undoes a run that was killed
+    python3 tools/arm-reencode/reencode.py <job>            # what a run would do
+    python3 tools/arm-reencode/reencode.py <job> --run      # starts it, detached
+    python3 tools/arm-reencode/reencode.py <job> --watch    # waits, then --status
+    python3 tools/arm-reencode/reencode.py <job> --status   # where a run stands
+    python3 tools/arm-reencode/reencode.py <job> --check    # its transcodes, checked
+    python3 tools/arm-reencode/reencode.py <job> --finish   # deletes the old
+    python3 tools/arm-reencode/reencode.py <job> --restore  # undoes a killed run
+
+Outside ARM's container the script copies itself into it and runs there, so
+the copy in the pod is always this one. `--watch` alone stays outside: it asks
+for `--status` every few minutes until the run leaves `running`, for up to 45
+minutes or the seconds given, then prints it. It waits out here, in short
+looks, because one exec held open to wait 45 minutes in the pod was killed
+partway with no output.
 
 `--run` refuses, and says why, unless ARM is idle and the raw copy whole. It
 then starts itself again in a session of its own, which outlives the exec it
@@ -42,12 +49,21 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 STATE = Path("/root/logs/reencode")
 PRESET = Path("/etc/arm/config/vulcanus-handbrake-preset.json")
+
+NAMESPACE = CONTAINER = "automatic-ripping-machine"
+# Beside the runs' state on ARM's log volume, so a run outliving a restart of
+# the pod still has the file it was started from.
+IN_POD = STATE / "reencode.py"
+# Under the 50 minutes Will asks a run be looked at within.
+WATCH_SECONDS = 45 * 60
+POLL_SECONDS = 240
 
 # The 21 discs, by the job whose raw copy is re-encoded: the copy that passed
 # both checks and that the disc's last successful job used.
@@ -332,6 +348,31 @@ def duration_problem(new: float | None, old: float | None) -> str | None:
     if old is not None and abs(new - old) > DURATION_TOLERANCE:
         return f"{new:.1f}s, the old was {old:.1f}s"
     return None
+
+
+# Lines of a job log worth a status: the titles taken and those the duplicate
+# skip left out, never the dozens too short to be titles, and how a run ended.
+EVENTS = re.compile(
+    r"handbrake_all: (?:Processing track|Track #\d+ of \d+\. It )"
+    r"|ARM: ERROR|Traceback|reencode\.run: "
+)
+
+
+def progress(log: str, events: int = 8) -> list[str]:
+    """Return a log's last events and the encode's latest progress.
+
+    HandBrake rewrites its progress in place with carriage returns, and its
+    next log line can follow the last one with no line end between.
+    """
+    found = [line for line in log.splitlines() if EVENTS.search(line)][-events:]
+    latest = re.findall(r"Encoding: task [^\r\n\[]*", log[-20000:])
+    return [line[:200] for line in found] + [latest[-1].strip()] if latest else found
+
+
+def phase_of(status: str) -> str | None:
+    """Return the phase a `--status` reports, from its first line."""
+    first = status.split("\n", 1)[0].split()
+    return first[1] if len(first) > 1 and first[0] == "phase" else None
 
 
 # --- the old transcodes ------------------------------------------------------
@@ -892,6 +933,108 @@ def restore(arm: SimpleNamespace, job: object) -> int:
     return 0
 
 
+def status(job_id: int) -> int:
+    """Print where the job's run stands; needs nothing of ARM's."""
+    state = read_state(job_id)
+    phase = state["phase"] if state else "none"
+    error = f" {state['error']}" if state and state.get("error") else ""
+    print(f"phase {phase}{error}")
+    # What a run prints before its log opens, such as why it refused.
+    output = STATE / f"job-{job_id}.out"
+    lines = []
+    if output.exists():
+        tail = output.read_text(errors="replace").splitlines()[-5:]
+        lines += [f"output: {line}" for line in tail if line.strip()]
+    log = Path(state["log"]) if state and state.get("log") else None
+    if log and log.exists():
+        lines += progress(log.read_text(errors="replace"))
+    # Whatever the pod is ripping or encoding, this run's or a disc's own job.
+    for line in busy():
+        title = re.search(r" -t (\d+)", line)
+        name = Path(line.split()[1] if len(line.split()) > 1 else line).name
+        lines.append(f"in the pod: {name}" + (f" title {title[1]}" if title else ""))
+    if lines:
+        print("\n".join(lines))
+    print(f"at {datetime.datetime.now(datetime.timezone.utc):%H:%M} UTC")
+    return 0 if state else 1
+
+
+def arm_pod() -> str:
+    """Return ARM's one running pod."""
+    found = subprocess.run(
+        [
+            *("kubectl", "-n", NAMESPACE, "get", "pod", "-l", f"app={CONTAINER}"),
+            *("--field-selector=status.phase=Running", "-o", "name"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    pods = found.stdout.split()
+    if found.returncode != 0 or len(pods) != 1:
+        message = f"not one running ARM pod: {pods or found.stderr.strip()}"
+        raise RuntimeError(message)
+    return pods[0]
+
+
+def remote(
+    arguments: list[str], *, capture: bool = False
+) -> subprocess.CompletedProcess:
+    """Run this script in ARM's container, copying it in first.
+
+    Copied on every call, as a copy left from an earlier version would run
+    without saying so. Replaced by a rename, so a run already started keeps
+    the file it opened.
+    """
+    pod = arm_pod()
+    exec_ = ["kubectl", "-n", NAMESPACE, "exec", "-c", CONTAINER]
+    copy = subprocess.run(
+        [
+            *exec_,
+            "-i",
+            pod,
+            "--",
+            "sh",
+            "-c",
+            f"mkdir -p {STATE} && cat > {IN_POD}.new && mv {IN_POD}.new {IN_POD}",
+        ],
+        input=Path(__file__).read_bytes(),
+        capture_output=True,
+        check=False,
+    )
+    if copy.returncode != 0:
+        message = f"copying into {pod}: {copy.stderr.decode(errors='replace').strip()}"
+        raise RuntimeError(message)
+    return subprocess.run(
+        [*exec_, pod, "--", "python3", str(IN_POD), *arguments],
+        capture_output=capture,
+        text=True,
+        check=False,
+    )
+
+
+def watch(job_id: int, seconds: int) -> int:
+    """Wait until the job's run leaves `running`, or `seconds` pass; then report.
+
+    A run just started writes its state within seconds, so a first look
+    finding none waits one more poll before taking it for a run that refused.
+    A look that fails, such as while the pod restarts, is waited past.
+    """
+    end = time.monotonic() + seconds
+    looks = 0
+    while time.monotonic() < end:
+        try:
+            found = remote([str(job_id), "--status"], capture=True)
+            phase = phase_of(found.stdout)
+        except RuntimeError:
+            phase = None
+        looks += 1
+        if phase not in (None, "running") and (phase != "none" or looks > 1):
+            break
+        time.sleep(max(0.0, min(POLL_SECONDS, end - time.monotonic())))
+    return remote([str(job_id), "--status"]).returncode
+
+
 def describe(arm: SimpleNamespace, job: object) -> int:
     """Print what a run of the job would do; return the exit status."""
     steps, problems = plan(arm, job)
@@ -903,6 +1046,17 @@ def describe(arm: SimpleNamespace, job: object) -> int:
         print(f"{key}: {value}")
     print("\n".join(problems) or "ready")
     return 1 if problems else 0
+
+
+def outside(args: argparse.Namespace, argv: list[str]) -> int:
+    """Run the mode asked for from outside ARM's container."""
+    try:
+        if args.watch is not None:
+            return watch(args.job, args.watch)
+        return remote(argv).returncode
+    except RuntimeError as error:
+        print(error)
+        return 1
 
 
 def main(argv: list[str]) -> int:
@@ -917,9 +1071,19 @@ def main(argv: list[str]) -> int:
         "restore": restore,
     }
     group = parser.add_mutually_exclusive_group()
-    for name in modes:
+    for name in (*modes, "status"):
         group.add_argument(f"--{name}", action="store_true")
+    group.add_argument(
+        "--watch", type=int, nargs="?", const=WATCH_SECONDS, metavar="SECONDS"
+    )
     args = parser.parse_args(argv)
+    if not Path("/opt/arm/arm").is_dir():
+        return outside(args, argv)
+    if args.watch is not None:
+        print("--watch runs from outside ARM's container")
+        return 1
+    if args.status:
+        return status(args.job)
     # ARM logs its start-up at DEBUG to the terminal; a run logs to its file.
     with contextlib.redirect_stderr(io.StringIO()):
         arm = arm_modules()
