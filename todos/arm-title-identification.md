@@ -6,8 +6,10 @@
 > movie or series, from the same result. Read this spec, then *Title
 > identification gate* and *Titles that repeat other titles* in
 > `docs/automatic-ripping-machine.md`, and `arm/ripper/identify.py` in ARM's
-> pod. Check first that PR #50 (`video-library-ingest`), which records each
-> disc's TheDiscDB content hash, has reached `main`; this builds on it.
+> pod. This builds on PR #50 (`video-library-ingest`), which records each
+> disc's TheDiscDB content hash: confirm it is on `main` and in the pod
+> (`source-patches: applied content-hash-identify` in `arm.log`) before
+> starting, and if it isn't, stop and ask.
 > Implement *The design*, the notification's type and the removal of ARM's
 > identity copy included, as source patches beside the others, with tests
 > from *Test cases*, and before deploying replay the patched code over the
@@ -217,6 +219,8 @@ From the user, 2026-12-04:
 - The notification states the disc's type.
 - TheDiscDB's content hash identifies a disc, as reelbarrow's `extras` makes
   it the disc's identity there.
+- PR #50 merges before this is built, rather than this taking its hash
+  function and PR #50 being rebuilt after.
 - ARM's identity copy goes, and no record of hand corrections replaces it:
   "It's extra functionality to build, that can occasionally perturb the
   user's expectations, that's rarely needed in practice."
@@ -238,9 +242,6 @@ which would lose about ten DVDs only the CRC64 database knows.
   a marker or is episodic cuts that to 4, and types 4 more films as series
   (*The Animatrix*, Johnny Carson, Pixar Shorts). For the user to decide;
   until then, rule 11 stands.
-- **PR #50 has not reached `main`** (2026-12-04). Rule 14 needs its hash; if
-  this is built first, the hash moves here and PR #50 takes it from this
-  branch, not both.
 - **Upstream PR #1900**, open, re-applies corrections made in ARM's UI after
   `job_dupe_check`'s copy. If it merges, its call after `job_dupe_check`
   stays useful (a correction typed during identification), and the text
@@ -248,6 +249,15 @@ which would lose about ten DVDs only the CRC64 database knows.
 
 ## Doing it
 
+- **PR #50 lands first** (the user, 2026-12-04), so it is reviewed and
+  checked in production on its own, and every disc ripped meanwhile records
+  its hash. Rule 14 reads the hash it keeps per job, through
+  `utils._arm_content_hashes`, and does not compute it again. PR #50's edit
+  `content-hash-identify` rewrites the `if mounted:` block of `identify()`,
+  so an edit of this project's touching that block matches the text as
+  PR #50 leaves it, and its tests stub the call it adds. Rule 14's lookup goes
+  after that call, while the disc is still mounted, or wherever the hash is
+  read back; either way it must run after the hash is read.
 - The code is an appended module to `identify.py` plus edits to `identify`,
   `get_video_details`, `identify_loop`, `update_job` and `identify_dvd`, to
   `notify_entry` (rule 12) and `job_dupe_check` (rule 13) in `utils.py`,
