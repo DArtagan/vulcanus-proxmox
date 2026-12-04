@@ -69,7 +69,7 @@ costs more than an unnamed one".
 | ARM 2.25.0 | 131 | 21 | 73 | 167 | 3.6 |
 | The first spec's edit 2 alone (match the search text) | 120 | 61 | 44 | 149 | |
 | The first spec's edits 1 and 2 | 130 | 42 | 53 | 148 | |
-| The design in the spec | 149 | 69 | 7 | 83 | 3.2 |
+| The design in the spec (`design`) | 149 | 69 | 7 | 83 | 3.3 |
 
 By source, the design against ARM:
 
@@ -85,7 +85,14 @@ decision), 4; films typed as series rise from 6 to 10.
 
 ### Each rule removed in turn
 
-The design is `final` in `sim.py`. Removing any one rule raises the cost.
+Measured against `final` in `sim.py`, which is the strategy `design` less two
+things added on 2026-12-04 that change no outcome in the corpus: the CRC64
+answer checked before the series search rather than after, and the yearless
+retry in ARM's `-` loop. The latter was found on job 109, *Cowboy Bebop Disc
+1* (Blu-ray, 2014), which ARM named *Perfect Cowboy* (corrected by hand) when
+ripping it that day: its loop shortened `Cowboy-Bebop-Disc-1` to `Cowboy` with the year on and
+never tried `Cowboy-Bebop` without it. `final` leaves it unnamed; `design`
+names it *Cowboy Bebop*, series. Removing any one rule raises the cost.
 
 | Removed | Right | Unnamed | Wrong | Cost | What changes |
 |---|---|---|---|---|---|
@@ -143,6 +150,9 @@ Each against the design of its day; the figures are what it changed.
 - **NFKD on titles** (`Alien³`): no change; OMDb finds nothing for "Alien3".
 - **More packaging words** (`EXT`, `CS`, `STANDARD`): fixed *Baccano*, broke
   *Fellowship* (as *The Fellowship of the Ring*, 2019). Tuning to the corpus.
+- **`lsdvd -Oy`** on job 92's ISO, 2026-12-04, gives each title's `length` in
+  seconds (5171.567 for the play-all, 1267–1342 for episodes), so rule 8 can
+  take its lengths from the run `identify_dvd` already makes.
 - **The DVD's own text (`TXTDT_MG`)** and **MakeMKV's disc name**: read, not
   simulated. 20 of 96 library DVDs carry a title; MakeMKV's name is the best
   text of all ("PINKY AND THE BRAIN VOL 3 DISC 4") but is read only after
