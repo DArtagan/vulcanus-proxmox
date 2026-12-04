@@ -97,7 +97,8 @@ re-encoded like the other six.
 
 ## How
 
-`tools/arm-reencode/reencode.py`, run in ARM's container, one job a call. It
+`tools/arm-reencode/reencode.py`, one job a call, run from a checkout with
+kubectl: it copies itself into ARM's container and runs there. It
 refuses unless ARM is idle (no HandBrake, no MakeMKV, no unfinished job), the
 job is one of the 21 and successful, and its raw copy passed both checks and,
 for a DVD, `titles/` still numbers as its record does. A run then:
@@ -121,6 +122,12 @@ SIGTERM from a roll of ARM's pod leaves the job as it was. `--check` runs the
 checks below, and `--finish` deletes the old transcodes, never a file another
 successful job's record names, and where the job's identity is unchanged
 gives the new folder the old one's name back.
+
+A running disc is looked at within every 50 minutes, Will's ask:
+`--watch` waits up to 45 minutes, returning early when the run ends, and
+prints `--status`, the run's phase, its titles taken and skipped, and
+HandBrake's latest progress. It waits from the checkout in short looks
+because a single exec held 45 minutes in the pod was killed partway.
 
 A disc inserted mid-run queues behind it, by ARM's one-transcode limit.
 reelbarrow is in dry run (`REELBARROW_DRY_RUN`), so nothing is filed
