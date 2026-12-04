@@ -6,11 +6,7 @@
 > movie or series, from the same result. Read this spec, then *Title
 > identification gate* and *Titles that repeat other titles* in
 > `docs/automatic-ripping-machine.md`, and `arm/ripper/identify.py` in ARM's
-> pod. This builds on PR #50 (`video-library-ingest`), which records each
-> disc's TheDiscDB content hash: confirm it is on `main` and in the pod
-> (`source-patches: applied content-hash-identify` in `arm.log`) before
-> starting, and if it isn't, stop and ask.
-> Implement *The design*, the notification's type and the removal of ARM's
+> pod. Implement *The design*, the notification's type and the removal of ARM's
 > identity copy included, as source patches beside the others, with tests
 > from *Test cases*, and before deploying replay the patched code over the
 > corpus in `captures/arm-ident/` and confirm it matches the strategy
@@ -29,8 +25,15 @@ before the transcode starts. Seven *Downton Abbey* discs went through that way
 
 ## How ARM 2.25.0 identifies a disc
 
-Read from `identify.py` in ARM's pod, 2026-12-01.
+Read from `identify.py` in ARM's pod, 2026-12-01, and as patched on `main`.
 
+- **The content hash.** While `identify()` has the disc mounted, the
+  patch `content-hash-identify` calls `utils.arm_identify_content_hash(job)`,
+  from `arm-raw-copy.py`, which reads TheDiscDB's content hash from the sizes
+  of the disc's media files and keeps it per job. `utils.arm_disc_identity(job)`
+  returns it as `{"thediscdb_content_hash": …}`, or `{}` for a disc whose
+  files couldn't be read, and the raw copy's record carries it (*Stage 1* in
+  the doc). Nothing uses it to identify the disc.
 - **The text.** A Blu-ray searches `di:name` from
   `BDMV/META/DL/bdmt_eng.xml`, with that file's modification time as the
   year: the disc's mastering year. Without the file it searches the label,
@@ -155,11 +158,10 @@ nothing:
     disc, and 2 carried a hand correction (*The Rescuers*, *Le Mans*). Those
     two cases are what the removal gives up, by the user's choice: a
     re-ripped disc ARM can't identify takes its correction again by hand.
-14. **TheDiscDB, by content hash, is asked first.** PR #50 reads the hash
-    while `identify()` has the disc mounted and keeps it per job, read back
-    through `utils.arm_disc_identity(job)` (in `arm-raw-copy.py`); this asks
-    TheDiscDB's
-    GraphQL (`https://thediscdb.com/graphql`, no key) for every media item
+14. **TheDiscDB, by content hash, is asked first.** The hash comes from
+    `utils.arm_disc_identity(job)`, and is not computed again; a disc without
+    one skips this step. This asks TheDiscDB's GraphQL
+    (`https://thediscdb.com/graphql`, no key) for every media item
     with a release holding a disc of that hash, and takes the item when all
     the records name one: its title, year, type (`Movie` or `Series`) and
     IMDb ID. Records naming two items, or none, fall through to the next
@@ -220,8 +222,6 @@ From the user, 2026-12-04:
 - The notification states the disc's type.
 - TheDiscDB's content hash identifies a disc, as reelbarrow's `extras` makes
   it the disc's identity there.
-- PR #50 merges before this is built, rather than this taking its hash
-  function and PR #50 being rebuilt after.
 - ARM's identity copy goes, and no record of hand corrections replaces it:
   "It's extra functionality to build, that can occasionally perturb the
   user's expectations, that's rarely needed in practice."
@@ -250,18 +250,15 @@ which would lose about ten DVDs only the CRC64 database knows.
 
 ## Doing it
 
-- **PR #50 lands first** (the user, 2026-12-04), so it is reviewed and
-  checked in production on its own, and every disc ripped meanwhile records
-  its hash. Rule 14 reads the hash it keeps per job through
-  `utils.arm_disc_identity(job)`, its `thediscdb_content_hash` or nothing,
-  and does not compute it again. A function another file calls is public,
-  without the `_arm_` prefix (the user, on PR #50); the dict behind it stays
-  private. PR #50's edit
-  `content-hash-identify` rewrites the `if mounted:` block of `identify()`,
-  so an edit of this project's touching that block matches the text as
-  PR #50 leaves it, and its tests stub the call it adds. Rule 14's lookup goes
-  after that call, while the disc is still mounted, or wherever the hash is
-  read back; either way it must run after the hash is read.
+- **The `if mounted:` block of `identify()` is already patched**, by
+  `content-hash-identify`, which reads the hash there. An edit touching that
+  block matches its patched text, and the edits apply after it; tests stub
+  `arm_identify_content_hash`, as its own do. Rule 14's lookup runs after
+  the hash is read: after that call, or wherever `arm_disc_identity` is read
+  back.
+- **A function another file calls is public**, without the `_arm_` prefix
+  (the user, 2026-12-04), as `arm_identify_content_hash` and
+  `arm_disc_identity` are; what only its own file uses keeps the prefix.
 - The code is an appended module to `identify.py` plus edits to `identify`,
   `get_video_details`, `identify_loop`, `update_job` and `identify_dvd`, to
   `notify_entry` (rule 12) and `job_dupe_check` (rule 13) in `utils.py`,
@@ -269,7 +266,7 @@ which would lose about ten DVDs only the CRC64 database knows.
   `kubernetes/apps/automatic-ripping-machine/scripts/arm-source-patches.py`
   like the others, with tests beside theirs in `scripts/tests/`. Each edit is
   skipped and logged if ARM moves its text, so the count of `applied` lines
-  the doc asks for after an image bump rises with them.
+  the doc asks for after an image bump, fourteen now, rises with them.
 - **The harness** is in the repository root's `captures/arm-ident/`, outside
   git and outside this worktree; its layout is in the evidence. `sim.py`
   replays ARM 2.25.0 and each design over `corpus.json`, answering OMDb from

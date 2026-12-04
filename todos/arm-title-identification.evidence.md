@@ -172,9 +172,11 @@ data at `9586ddb` (6,416 hashes). Of scored discs with a hash, it knows 35 of
 The live GraphQL, asked from ARM's pod for Downton S2D2, Casino Royale, Dredd
 and Edge of Tomorrow, gave the same items. As a first step it moves three
 discs from unnamed to right (*Edge of Tomorrow*, *Fellowship* discs 1 and 2)
-and changes no wrong name. PR #50's hash function, run in ARM's pod over
-Dredd's, the Rescuers' and a Downton backup, gave the hashes reelbarrow
-measured (its own record).
+and changes no wrong name. `arm-raw-copy.py`'s hash function, run in ARM's
+pod over Dredd's, the Rescuers' and a Downton backup, gave the hashes
+reelbarrow measured, and once deployed, over *Downton Abbey* S5D2's backup,
+`DE6804A855F78868CDECD30D3428C339`, reelbarrow's for that folder
+(2026-12-04).
 
 ## ARM's identity copy (2026-12-04)
 
