@@ -56,6 +56,29 @@ APPENDS = [
 
 EDITS = [
     (
+        # The disc's identity is read while identify() has it mounted, the
+        # one point every rip method passes with the disc's files readable;
+        # the backup that follows reads the drive raw. In identify.py, which
+        # imports utils.
+        "content-hash-identify",
+        f"{RIPPER}/identify.py",
+        (
+            "    if mounted:\n"
+            "        # Check with the job class to get the correct disc type\n"
+            '        job.get_disc_type(utils.find_file("HVDVD_TS", '
+            "job.mountpoint))\n"
+        ),
+        (
+            "    if mounted:\n"
+            "        # _arm_source_patch content-hash-identify\n"
+            "        # Check with the job class to get the correct disc type\n"
+            '        job.get_disc_type(utils.find_file("HVDVD_TS", '
+            "job.mountpoint))\n"
+            '        if job.disctype in ("dvd", "bluray"):\n'
+            "            utils.arm_identify_content_hash(job)\n"
+        ),
+    ),
+    (
         # The disc stays in the drive until the job is complete, transcode
         # included; main.py's finally: block ejects it. Without this edit the
         # tray opens as soon as the rip ends, which reads as "done" while the

@@ -17,9 +17,82 @@ ARM's own session, as a second connection would wait on ARM's uncommitted
 writes in this same thread until it timed out.
 """
 
+import hashlib as _arm_hashlib
 import json as _arm_json
+import struct as _arm_struct
 
 _ARM_RAW_COPY_SCHEMA = 1
+
+# Each job's disc, by TheDiscDB's content hash, read while identify() has the
+# disc mounted and held until the record is made as the rip starts. Written
+# into the record then, not before: a record without its folder is one the
+# exporter can't read, and a job waits in MANUAL_WAIT for ten minutes between.
+_arm_content_hashes: dict[int, str] = {}
+
+
+def _arm_content_hash(mountpoint: str) -> str | None:
+    """Return TheDiscDB's content hash of a mounted disc, or None.
+
+    As optical-disc-manifest v1 defines it (section 4.1): MD5 over each media
+    file's size, 8 bytes little-endian, ordered by bare file name. A Blu-ray's
+    are BDMV/STREAM's .m2ts files, a DVD's VIDEO_TS's VOBs, IFOs and BUPs; a
+    disc with neither has none. reelbarrow computes the same from the raw copy
+    and compares.
+    """
+
+    def folder(parent: str | None, name: str) -> str | None:
+        # A disc's names are matched without regard to case, as the
+        # specification selects them.
+        if parent is None or not os.path.isdir(parent):
+            return None
+        found = [e for e in os.listdir(parent) if e.upper() == name]
+        return os.path.join(parent, found[0]) if found else None
+
+    stream = folder(folder(mountpoint, "BDMV"), "STREAM")
+    video_ts = folder(mountpoint, "VIDEO_TS")
+    if stream is not None:
+        path, suffixes, key = stream, (".M2TS",), str
+    elif video_ts is not None:
+        # A DVD's names are uppercase on the disc; reelbarrow keys them so.
+        path, suffixes, key = video_ts, (".VOB", ".IFO", ".BUP"), str.upper
+    else:
+        return None
+    sizes = {
+        key(name): os.path.getsize(os.path.join(path, name))
+        for name in os.listdir(path)
+        if name.upper().endswith(suffixes) and os.path.isfile(os.path.join(path, name))
+    }
+    if not sizes:
+        return None
+    data = b"".join(
+        _arm_struct.pack("<q", sizes[name])
+        for name in sorted(sizes, key=lambda name: name.encode())
+    )
+    return _arm_hashlib.md5(data).hexdigest().upper()  # noqa: S324 - TheDiscDB's
+
+
+def arm_identify_content_hash(job: "Job") -> None:
+    """Read the job's disc's content hash, called with the disc mounted.
+
+    Anything it can't read leaves the job without a hash, which reelbarrow
+    computes from the raw copy instead.
+    """
+    try:
+        content_hash = _arm_content_hash(job.mountpoint)
+    except OSError:
+        logging.exception("Not recording the disc's content hash")
+        return
+    if content_hash is None:
+        logging.info("No disc structure at %s to hash", job.mountpoint)
+        return
+    logging.info("Disc content hash (TheDiscDB's) is %s", content_hash)
+    _arm_content_hashes[job.job_id] = content_hash
+
+
+def arm_disc_identity(job: "Job") -> dict:
+    """Return the record's fields for the disc's identity, as far as read."""
+    content_hash = _arm_content_hashes.get(job.job_id)
+    return {} if content_hash is None else {"thediscdb_content_hash": content_hash}
 
 
 def _arm_raw_copy_table() -> None:
