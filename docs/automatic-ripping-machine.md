@@ -384,12 +384,12 @@ that a disc is finished. That, HandBrake encoding each title once and skipping
 the titles others already play, each title's audio tracks named to HandBrake
 ([handbrake-preset.md](handbrake-preset.md), *Audio tracks named per title*),
 a movie's main feature keeping its `title_N` name, the whole DVD as its raw
-copy, and job titles reduced to ASCII, which
+copy, the title identification below, and job titles reduced to ASCII, which
 the fileserver's Samba writes whatever its charset ([`todos/smb-charset-utf8.md`](../todos/smb-charset-utf8.md)),
 come from edits to ARM's own source. `scripts/arm-source-patches.py` applies them at
 container start. Each edit is skipped, and logged as `source-patches: cannot
 apply` in `arm.log`, if an ARM update moves the text it replaces. After an image
-bump, check that log for fourteen `applied` lines. An image whose HandBrake
+bump, check that log for twenty-two `applied` lines. An image whose HandBrake
 isn't the one the preset was last reviewed against says so at start, in
 `arm.log` and by Pushover; the review is
 [handbrake-preset.md](handbrake-preset.md)'s *When ARM's image brings a new
@@ -421,7 +421,20 @@ Both directories live on the SMB share (`//192.168.0.105/media/video/import/auto
 
 ### Title identification gate
 
-`MANUAL_WAIT: true` with `MANUAL_WAIT_TIME: 600` holds each job for ten minutes after identification, so a wrong title can be corrected in the ARM web UI (`arm.immortalkeep.com`). The job then proceeds with whatever title it has. A title set later, at any point before post-processing, still renames the output, so the real correction window runs to the end of the transcode. Titles come from OMDb (`METADATA_PROVIDER: "omdb"`); a DVD also has a CRC64-based disc identification.
+`MANUAL_WAIT: true` with `MANUAL_WAIT_TIME: 600` holds each job for ten minutes after identification, so a wrong title can be corrected in the ARM web UI (`arm.immortalkeep.com`). The job then proceeds with whatever title it has. A title set later, at any point before post-processing, still renames the output, so the real correction window runs to the end of the transcode. The type matters most, and is best corrected before the transcode starts: a movie disc keeps its play-all and skips its parts (*Titles that repeat other titles*), so a season disc filed as a movie becomes one long file rather than its episodes.
+
+Identification names a disc only from what is known of it, and otherwise leaves it unnamed: a wrong name costs more than none, since an unnamed disc waits in that window under its own label while a wrong one files on as though right. Each source is asked only if the one before named nothing:
+
+1. **[TheDiscDB](https://thediscdb.com), by the disc's content hash**, the same hash the raw copy's record carries. It identifies the pressing, so where it answers it is right, a season disc's series included. A disc whose records name more than one work, or none, falls through, as does any failure to reach it. It holds most commercial Blu-rays and few DVDs.
+2. **ARM's crowd-sourced CRC64 database**, for a DVD. Its answer stands; upstream ARM searches OMDb regardless and overwrites it.
+3. **OMDb's series search**, for a disc whose Blu-ray title or label carries a series marker (`Season`, `S1D2`, `V3`, `Vol 3`): the show is the text before the marker. A cut-short name matches only when one show starts that way, so `GHOST_IN_THE_SHELL_V2` finds *Stand Alone Complex* and `LUCY_S1D2`, which fits several Lucy shows, does not. A marked disc no show matches is left unnamed rather than searched as a film.
+4. **OMDb's search**, ARM's own loop over the disc's text (a Blu-ray's title from `bdmt_eng.xml`, else its label), with and without the year, shortening word by word, plus a few retries: a number glued to a word tried apart (`ANIMUSIC1`), a DVD label's trailing year as the year (`OCEANS_ELEVEN_2001`), an apostrophe before a word's final `s` (`OCEANS` for *Ocean's*). A result is taken from anywhere among the results, not only the first, and only when its title is the disc's own words exactly, ignoring case, punctuation, short words like *the* and *of*, plurals, and the packaging a label carries (`D2`, `16X9`, `WS`, `BONUS`): a bonus disc is identified as its film. Among equal matches OMDb's order decides. Two checks drop a result first: a work begun after the disc was made, the disc's year being a Blu-ray's `bdmt_eng.xml` time or a DVD's earliest `VIDEO_TS` file time; and, on a DVD of three or more episode-length titles, a series whose OMDb runtime is more than half again or less than half their median, so a disc of 20-minute episodes is not *Sherlock* (2010).
+
+A disc none of them names keeps its own text as its title, a Blu-ray's `bdmt_eng.xml` title or else its label, `hasnicetitle` false, and ARM's `video_type` of `unknown`, which files it under `completed/unidentified/` and treats it as a movie. The "Found disc" notification states the type it was given, `movie`, `series` or `unidentified`, so a disc that needs its type set shows before its transcode. Several sorts of disc come out unnamed: a label cut short or misspelled for a film (`PRINCESS_MONOKE`, `SINBAD`), a disc with no IMDb entry. A few come out wrong, each a same-named work of another year or kind: the 1995 *Ghost in the Shell* film for the series' disc, *Hamlet* 1996 for 2009.
+
+Every disc is identified afresh, a re-rip included. Upstream ARM copies the title and type of the one earlier successful job with the same label, which different discs share (`LOGICAL_VOLUME_ID`, two *Robin Hood* DVDs), whatever that job's identity was; the patches stop it, so a re-ripped disc ARM can't name needs its correction again. Re-inserting a disc ARM has already ripped is therefore a test of identification.
+
+OMDb's free key allows 1,000 calls a day, shared by everything using ARM's key. Over 225 known discs a disc cost two and a half calls on average and at most thirteen, runtime lookups included, and one TheDiscDB names costs none.
 
 ### Stage 1: Rip (MakeMKV)
 
