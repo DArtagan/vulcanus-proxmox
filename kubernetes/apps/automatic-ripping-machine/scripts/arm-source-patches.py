@@ -52,6 +52,12 @@ APPENDS = [
         "/usr/local/bin/arm-audio-tracks.py",
         None,
     ),
+    (
+        "identify-code",
+        f"{RIPPER}/identify.py",
+        "/usr/local/bin/arm-identify.py",
+        None,
+    ),
 ]
 
 EDITS = [
@@ -76,6 +82,105 @@ EDITS = [
             "job.mountpoint))\n"
             '        if job.disctype in ("dvd", "bluray"):\n'
             "            utils.arm_identify_content_hash(job)\n"
+        ),
+    ),
+    (
+        # A Blu-ray with neither bdmt_eng.xml nor a label is never searched, and
+        # is asked of TheDiscDB here instead.
+        "identify-unsearched",
+        f"{RIPPER}/identify.py",
+        (
+            "            if res:\n"
+            "                get_video_details(job)\n"
+            "            else:\n"
+        ),
+        (
+            "            if res:\n"
+            "                get_video_details(job)\n"
+            "            # _arm_source_patch identify-unsearched\n"
+            "            elif not arm_identified_before_search(job):\n"
+        ),
+    ),
+    (
+        # A DVD's title lengths are read before its search, which an episodic
+        # disc's needs, and the search is the module's. lsdvd's output is
+        # still what the track-99 check reads.
+        "identify-dvd",
+        f"{RIPPER}/identify.py",
+        (
+            "    # Do we really need metaselector if we have got from ARM online db?\n"
+            "    try:\n"
+            "        dvd_info_xml = metadata_selector(job, dvd_title, year)\n"
+            '        logging.debug(f"DVD_INFO_XML: {dvd_info_xml}")\n'
+            "        identify_loop(job, dvd_info_xml, dvd_title, year)\n"
+            "    except Exception:\n"
+            "        dvd_info_xml = None\n"
+            '        logging.debug("Cant connect to online service!")\n'
+            "    # Failsafe so that we always have a title.\n"
+            '    if job.title is None or job.title == "None":\n'
+            "        job.title = str(job.label)\n"
+            "        job.year = None\n"
+            "\n"
+            "    # Track 99 detection\n"
+            "    # -Oy means output a python dict\n"
+            '    output = arm_subprocess(["lsdvd", "-Oy", job.devpath])\n'
+        ),
+        (
+            "    # _arm_source_patch identify-dvd\n"
+            '    output = arm_subprocess(["lsdvd", "-Oy", job.devpath])\n'
+            "    arm_identify_dvd_title(job, dvd_title, year, output)\n"
+            "    # Failsafe so that we always have a title.\n"
+            '    if job.title is None or job.title == "None":\n'
+            "        job.title = str(job.label)\n"
+            "        job.year = None\n"
+            "\n"
+            "    # Track 99 detection\n"
+        ),
+    ),
+    (
+        # A disc settled before the search, by TheDiscDB, the CRC64 database
+        # or the series search, is not searched again; a DVD label's year is
+        # the search's.
+        "identify-details",
+        f"{RIPPER}/identify.py",
+        (
+            '    logging.debug(f"Title: {title} | Year: {year}")\n'
+            '    logging.debug(f"Calling webservice with title: {title} '
+            'and year: {year}")\n'
+        ),
+        (
+            "    # _arm_source_patch identify-details\n"
+            "    if arm_identified_before_search(job):\n"
+            "        return\n"
+            "    title, year = arm_label_year(job, title, year)\n"
+            '    logging.debug(f"Searching OMDb for {title}, year {year}")\n'
+        ),
+    ),
+    (
+        # Each function returns at once, leaving the rest of its body
+        # unreached, so the edit matches only its first lines.
+        "identify-choose",
+        f"{RIPPER}/identify.py",
+        (
+            '    # logging.debug(f"s =======  {search_results}")\n'
+            "    if 'Search' not in search_results:\n"
+        ),
+        (
+            "    # _arm_source_patch identify-choose\n"
+            "    return arm_update_job(job, search_results)\n"
+            "    if 'Search' not in search_results:\n"
+        ),
+    ),
+    (
+        "identify-loop",
+        f"{RIPPER}/identify.py",
+        (
+            "    # handle failures\n"
+            "    # this is a little kludgy, but it kind of works...\n"
+        ),
+        (
+            "    # _arm_source_patch identify-loop\n"
+            "    return arm_identify_loop(job, response, title, year)\n"
         ),
     ),
     (
@@ -220,6 +325,30 @@ EDITS = [
             "        # _arm_source_patch audio-tracks-args\n"
             '        cmd += f"-t {track_number} "\n'
             "        cmd += audio_track_arguments(srcpath, track_number)\n"
+        ),
+    ),
+    (
+        # The type, so a series filed otherwise shows before its transcode.
+        "identify-notify",
+        f"{RIPPER}/utils.py",
+        '               f"Found disc: {job.title}. Disc type is {job.disctype}. ',
+        (
+            "               # _arm_source_patch identify-notify\n"
+            '               f"Found disc: {job.title}, '
+            "{job.video_type if job.video_type in ('movie', 'series') "
+            "else 'unidentified'}. Disc type is {job.disctype}. "
+        ),
+    ),
+    (
+        # Every disc is identified afresh. ARM copies the identity of the one
+        # earlier job with the same label, which different discs share,
+        # whether that identity was right or not. have_dupes is still returned.
+        "identify-afresh",
+        f"{RIPPER}/utils.py",
+        "            database_updater(active_rip, job)\n            return True\n",
+        (
+            "            # _arm_source_patch identify-afresh: not copying active_rip\n"
+            "            return True\n"
         ),
     ),
     (
