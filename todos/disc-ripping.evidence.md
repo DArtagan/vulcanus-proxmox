@@ -3744,3 +3744,31 @@ boot disk.
 A full-film `lp=3` run, `uhd-encode-measure-full`, started 01:24 UTC on
 2026-12-07 on worker-1 with a 21 GiB limit, to find whether and where its memory
 levels off.
+
+### 2026-12-07 — the full film at `lp=3`: 18.6 GiB and flat
+
+`uhd-encode-measure-full` encoded all of job 113's title 1 (video only, as run 4)
+on worker-1 at 28 GiB with a 21 GiB limit. HandBrake exited 0 after 62,058 s
+(17.2 h, 2.44 fps average), `sync: got 151654 frames, 151653 expected`,
+`oom_kill 0`. The output is 6.13 GB of AV1 10-bit 3840×1608 and carries the
+source's mastering display metadata and MaxCLL 9877 / MaxFALL 934.
+
+Encoder (anon) memory, sampled every 30 s:
+
+| UTC | 01:25 | 01:55 | 02:25 | 02:55 | 03:55 | 08:00 | 12:00 | 16:00 | 18:25 |
+|---|---|---|---|---|---|---|---|---|---|
+| film % | 0 | ~3 | ~6 | ~9 | ~14 | 39 | 61 | 86 | 98 |
+| anon (GiB) | 6.5 | 14.0 | 16.4 | 17.6 | 18.4 | 18.5 | 18.5 | 18.5 | 18.6 |
+
+The climb that ran through the whole of run 4's clip ends about 14% into the
+film; from there to the end it moved by 0.2 GiB. The plateau is the encoder's,
+not the limit's: the container sat at its 21 GiB limit from 02:31 with the
+excess as file cache, there is no swap, so anon could only have grown by
+squeezing cache or by an OOM kill, and it did the first until 03:55 and then
+stopped.
+
+Not measured: ARM's six Opus tracks (run 1 carried them and tracked run 2
+closely to the OOM), and a full-frame 3840×2160 disc, 34% more pixels per frame.
+
+The host through the run: MemAvailable 3.1–6.0 GiB, ARC down to 2.4 GiB against
+its 2 GiB `c_min`, no OOM on host or worker-1.
