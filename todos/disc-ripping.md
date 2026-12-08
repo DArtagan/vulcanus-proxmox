@@ -458,15 +458,18 @@ run found nothing left to change.
   come from their own logs (the backfill above). **To verify:** the next Blu-ray
   job's `title_map` matches the `+ playlist:` line beside each `Transcoding title
   N` in its job log.
-- **Two ways the DVD duplicate check can fail to read a disc, neither seen on
-  one yet.** `_arm_dvd_titles` takes lsdvd's `-Oy` output after its first `=`,
-  and libdvdread writes its warnings to stdout ahead of it, `CHECK_VALUE failed
-  … == 0` among them: lsdvd printed those for an image built from IFOs alone,
-  though not for job 76's ISO. And lsdvd copies the device path, so a raw
-  folder's name, into that output unescaped, and a name with an apostrophe ends
-  its string early. Either raises, and every title is transcoded, which costs
-  encoding time and nothing else. reelbarrow's reader starts at `lsdvd = {` and
-  lifts the free-text lines out before parsing; the same would do here.
+- **The DVD duplicate check reads past lsdvd's free text: built 2026-12-08,
+  not yet deployed.** `_arm_dvd_titles` read lsdvd's `-Oy` output after its
+  first `=`, where libdvdread's warnings (`CHECK_VALUE failed … == 0`) can
+  stand ahead of it, and lsdvd copies the device path and label in unescaped,
+  where an apostrophe ends its string early. Each failure transcodes every
+  title. None has happened on a disc: no recorded ISO prints warnings, and
+  ARM's `clean_for_filename` strips apostrophes from every title it names a
+  raw folder from, so only a hand-set title or a label could reach it. Run in
+  ARM's pod over all nine recorded DVD images, from their folders and through
+  one named `Pinky's Brain`, it reads every title the same both ways. **To
+  verify after the deploy:** the next DVD with three or more titles logs no
+  `Transcoding every title`.
 - **The transcode preset has never been reviewed** against a finished file: SVT-AV1
   10-bit, CRF 30, preset 4, Opus audio. Finished files now exist.
 - **`LOGLEVEL: DEBUG`** was kept through phase 3 for detail when a rip failed, to be
