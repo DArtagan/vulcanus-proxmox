@@ -509,6 +509,76 @@ class Discs(unittest.TestCase):
         self.assertTrue(set(reencode.IDENTITY_OF) <= reencode.JOBS)
         self.assertTrue(set(reencode.IDENTITY_OF.values()) <= reencode.JOBS)
 
+    def test_a_failed_transcode_is_apart_from_them(self) -> None:
+        self.assertFalse(reencode.FAILED_TRANSCODE & reencode.JOBS)
+
+
+class Blockers(unittest.TestCase):
+    """Which jobs a run refuses, with ARM and the pod stood in for."""
+
+    def blockers(self, job_id: int, status: str) -> list[str]:
+        job = mock.Mock(job_id=job_id, status=status)
+        query = mock.Mock()
+        query.filter.return_value = []
+        arm = mock.Mock(Job=mock.Mock(query=query))
+        arm.Job.status.notin_.return_value = None
+        with (
+            mock.patch.object(reencode, "read_state", return_value=None),
+            mock.patch.object(reencode, "busy", return_value=[]),
+        ):
+            return reencode.blockers(arm, job, None)
+
+    def test_a_disc_of_the_set_needs_a_successful_job(self) -> None:
+        self.assertNotIn("the job is fail", self.blockers(78, "success"))
+        self.assertIn("the job is fail", self.blockers(78, "fail"))
+
+    def test_a_failed_transcode_is_finished_from_its_failure(self) -> None:
+        problems = self.blockers(113, "fail")
+        self.assertNotIn("the job is fail", problems)
+        self.assertFalse([p for p in problems if "not one of" in p])
+
+    def test_any_other_job_is_refused(self) -> None:
+        self.assertIn(
+            "job 112 is not one of the discs to re-encode", self.blockers(112, "fail")
+        )
+
+
+class Encopts(unittest.TestCase):
+    """--encopts replaces the preset's SVT-AV1 options in the job's HB_ARGS."""
+
+    def plan(self, disctype: str, encopts: str | None) -> dict:
+        config = mock.Mock(
+            HB_ARGS_BD="--preset-import-file p.json", HB_ARGS_DVD="-q 24"
+        )
+        job = mock.Mock(job_id=113, disctype=disctype, path="/p", config=config)
+        record = {"folder": "/root/video/raw/X", "form": "bluray-backup"}
+        arm = mock.Mock(config={})
+        with (
+            mock.patch.object(reencode, "record_of", return_value=record),
+            mock.patch.object(reencode, "blockers", return_value=[]),
+            mock.patch.object(reencode, "config_columns", return_value=[]),
+        ):
+            steps, _ = reencode.plan(arm, job, encopts)
+        return steps
+
+    def test_it_is_added_to_the_disc_types_arguments_whole(self) -> None:
+        steps = self.plan("bluray", "lp=2:enable-qm=1")
+        self.assertEqual(
+            steps["config"],
+            {"HB_ARGS_BD": "--preset-import-file p.json --encopts lp=2:enable-qm=1"},
+        )
+        self.assertEqual(steps["encopts"], "lp=2:enable-qm=1")
+
+    def test_a_dvd_takes_it_in_its_own_arguments(self) -> None:
+        self.assertEqual(
+            self.plan("dvd", "lp=2")["config"], {"HB_ARGS_DVD": "-q 24 --encopts lp=2"}
+        )
+
+    def test_without_it_nothing_changes(self) -> None:
+        steps = self.plan("bluray", None)
+        self.assertEqual(steps["config"], {})
+        self.assertIsNone(steps["encopts"])
+
 
 if __name__ == "__main__":
     unittest.main()
