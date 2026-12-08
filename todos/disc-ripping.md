@@ -606,23 +606,27 @@ just ripped the old way (evidence, 2026-10-21):
 
 ## Phase 4 — 4K UHD Blu-ray
 
-**Where it stands, 2026-12-07.** Job 113, *Into the Spider-Verse*, ripped and
+**Where it stands, 2026-12-08.** Job 113, *Into the Spider-Verse*, ripped and
 decrypted (MakeMKV fetched the UHD keys itself) and was OOM-killed in HandBrake
-at the pod's 8 GiB. The 2026-12-06 evidence entry has the measurements.
+at the pod's 8 GiB. The 2026-12-06 and 2026-12-07 evidence entries have the
+measurements.
 
 - **Decided 2026-12-06** (Will): "I do want UHD films stored as AV1." Not a
   remux, and not left for a hypothetical later choice.
-- **At `lp=1`** the encoder holds flat at 5.4 GiB, inside today's 8 GiB limit,
-  at ~24 h a film. **At `lp=3`**, HandBrake's own choice, it reached 15.0 GiB on
-  a 6-minute clip and was still climbing, at ~15.7 h a film.
-- **worker-1 is at 28 GiB by hand** (`qm set`), Terraform still at 16384: a
-  `tofu apply` plans it back. Will chose to enlarge it, measure the full film at
-  `lp=3`, then settle worker-1's size; that run, `uhd-encode-measure-full`, is the
-  open step. Whatever is settled goes into `terraform/main.tf`, the ARM pod's
-  limit, and the `talos_worker_1` comment.
-- If `lp=3` never levels off, no VM size fits and `lp=1` for 2160p sources is
-  the fallback, needing a patch that adds it only for UHD.
-- Job 113 is still `transcoding` in ARM's database; mark it before the real run.
+- **At `lp=3`**, the preset's setting, the whole film encoded in 17.2 h with
+  the encoder levelling off at 18.6 GiB resident, about 14% in. **`lp=1` and
+  `lp=2` are unmeasured**: the `lp=1` clip run replaced the preset's whole
+  options string, so its 5.4 GiB is not a figure for `lp=1`.
+- **worker-1 is at 24 GiB and ARM's limit at 20Gi**, in `terraform/main.tf` and
+  `deployment.yaml` (Will, 2026-12-08: shrink to 24 and return the rest to the
+  host). The host has no RAM to give beyond it.
+- **Next: job 113 at `lp=2`**, through `tools/arm-reencode/` with `--encopts`
+  carrying the preset's options with only `lp` changed, so the run is ARM's own
+  transcode and, if it passes `--check`, job 113's real one. Its memory and
+  speed decide whether 2160p sources get their own `lp`, and the sizes above.
+- Job 113 is `fail`, its error naming the OOM; its empty transcode folders are
+  gone. Job 112's disc, *Cowboy Bebop* D4, is with Will's brother to clean and
+  re-rip.
 
 What follows is the plan as written before the first UHD disc.
 

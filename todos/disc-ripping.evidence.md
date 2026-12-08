@@ -3772,3 +3772,34 @@ closely to the OOM), and a full-frame 3840×2160 disc, 34% more pixels per frame
 
 The host through the run: MemAvailable 3.1–6.0 GiB, ARC down to 2.4 GiB against
 its 2 GiB `c_min`, no OOM on host or worker-1.
+
+### 2026-12-08 — run 3 was not `lp=1` alone; worker-1 settled at 24 GiB
+
+> **Correction to the 2026-12-06 entry.** Run 3 passed `--encopts "lp=1"`,
+> which replaces the preset's whole `VideoOptionExtra` rather than its `lp`.
+> SVT-AV1's own config lines in run 3's log show variance boost off, sharpness,
+> QP-scale compression and AC bias at 0, and a 161-frame keyframe interval,
+> against run 4's 2 / 1 / 1 / 1.00 and 240. Its 5.4 GiB, 1.73 fps and 133 MB
+> against run 4's 188 MB measure that lighter configuration, not `lp`. Any
+> `lp` comparison passes the preset's whole string with `lp` alone changed.
+
+worker-1 is at 24 GiB (`qm shutdown 911`, `qm set 911 --memory 24576`, `qm
+start 911`), now also `terraform/main.tf`'s figure: 21.0 GiB allocatable, and
+the host back to 25.3 GiB available. ARM's limit is 20Gi. Its pod and the node's
+others: under 1 GiB of requests between them, and 0.59 GiB resident at most
+over 30 days outside ARM.
+
+Job 113 marked `fail` in ARM's database, its error `HandBrake OOM-killed at the
+pod's 8 GiB limit on title 1, 2026-12-06 13:59 UTC; the raw copy is whole`, and
+the empty `title_1.mkv` and its transcode and completed folders removed. The
+re-encode tool takes it as `FAILED_TRANSCODE` and, with `--encopts`, plans it
+`ready` with only `lp=2` changed in `HB_ARGS_BD`.
+
+**The lsdvd reader, ported from the October branch.** Written 2026-10-31
+against `init-scripts.yaml` on a branch that never reached `main`, before the
+scripts moved into files. `main`'s reader was confirmed still failing in ARM's
+pod: over a symlink path containing an apostrophe, `SyntaxError`. None of its
+three triggers has happened on a disc: none of the nine recorded DVD images
+prints a libdvdread warning, every label is ASCII letters, digits, `_`, `-`
+and spaces, and ARM's `clean_for_filename` strips apostrophes from every
+title a raw folder is named from, so only a title set by hand reaches it.
