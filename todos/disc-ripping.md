@@ -29,8 +29,8 @@ review base `review/disc-ripping-base`.
 | 2b | DVD — TV series | done 2026-09-04 |
 | 2c | DVD — a whole-disc raw copy, each raw folder stamped with its job, every backup checked (D16) | done 2026-10-23; jobs 76–78 (two DVDs, one Blu-ray) |
 | 3 | Blu-ray | done 2026-09-17 |
-| 4 | 4K UHD Blu-ray | not started — feasibility unproven |
-| — | Drive drops off its SATA link | **open, watching** — no event in jobs 47–83 |
+| 4 | 4K UHD Blu-ray | **in progress** — job 113 ripped; sizing worker-1 for the encode |
+| — | Drive drops off its SATA link | **open, watching** — no event in jobs 47–113 |
 
 CD, DVD and Blu-ray rip end to end, and the disc stays locked until its whole job
 is done. Each phase's working is in the evidence. Since phase 2c, a DVD's raw copy
@@ -458,15 +458,18 @@ run found nothing left to change.
   come from their own logs (the backfill above). **To verify:** the next Blu-ray
   job's `title_map` matches the `+ playlist:` line beside each `Transcoding title
   N` in its job log.
-- **Two ways the DVD duplicate check can fail to read a disc, neither seen on
-  one yet.** `_arm_dvd_titles` takes lsdvd's `-Oy` output after its first `=`,
-  and libdvdread writes its warnings to stdout ahead of it, `CHECK_VALUE failed
-  … == 0` among them: lsdvd printed those for an image built from IFOs alone,
-  though not for job 76's ISO. And lsdvd copies the device path, so a raw
-  folder's name, into that output unescaped, and a name with an apostrophe ends
-  its string early. Either raises, and every title is transcoded, which costs
-  encoding time and nothing else. reelbarrow's reader starts at `lsdvd = {` and
-  lifts the free-text lines out before parsing; the same would do here.
+- **The DVD duplicate check reads past lsdvd's free text: built 2026-12-08,
+  not yet deployed.** `_arm_dvd_titles` read lsdvd's `-Oy` output after its
+  first `=`, where libdvdread's warnings (`CHECK_VALUE failed … == 0`) can
+  stand ahead of it, and lsdvd copies the device path and label in unescaped,
+  where an apostrophe ends its string early. Each failure transcodes every
+  title. None has happened on a disc: no recorded ISO prints warnings, and
+  ARM's `clean_for_filename` strips apostrophes from every title it names a
+  raw folder from, so only a hand-set title or a label could reach it. Run in
+  ARM's pod over all nine recorded DVD images, from their folders and through
+  one named `Pinky's Brain`, it reads every title the same both ways. **To
+  verify after the deploy:** the next DVD with three or more titles logs no
+  `Transcoding every title`.
 - **The transcode preset has never been reviewed** against a finished file: SVT-AV1
   10-bit, CRF 30, preset 4, Opus audio. Finished files now exist.
 - **`LOGLEVEL: DEBUG`** was kept through phase 3 for detail when a rip failed, to be
@@ -603,8 +606,25 @@ just ripped the old way (evidence, 2026-10-21):
 
 ## Phase 4 — 4K UHD Blu-ray
 
-**Feasibility is unproven and this may be the phase that cannot be finished with
-this hardware.** Establish that before designing anything.
+**Where it stands, 2026-12-07.** Job 113, *Into the Spider-Verse*, ripped and
+decrypted (MakeMKV fetched the UHD keys itself) and was OOM-killed in HandBrake
+at the pod's 8 GiB. The 2026-12-06 evidence entry has the measurements.
+
+- **Decided 2026-12-06** (Will): "I do want UHD films stored as AV1." Not a
+  remux, and not left for a hypothetical later choice.
+- **At `lp=1`** the encoder holds flat at 5.4 GiB, inside today's 8 GiB limit,
+  at ~24 h a film. **At `lp=3`**, HandBrake's own choice, it reached 15.0 GiB on
+  a 6-minute clip and was still climbing, at ~15.7 h a film.
+- **worker-1 is at 28 GiB by hand** (`qm set`), Terraform still at 16384: a
+  `tofu apply` plans it back. Will chose to enlarge it, measure the full film at
+  `lp=3`, then settle worker-1's size; that run, `uhd-encode-measure-full`, is the
+  open step. Whatever is settled goes into `terraform/main.tf`, the ARM pod's
+  limit, and the `talos_worker_1` comment.
+- If `lp=3` never levels off, no VM size fits and `lp=1` for 2160p sources is
+  the fallback, needing a patch that adds it only for UHD.
+- Job 113 is still `transcoding` in ARM's database; mark it before the real run.
+
+What follows is the plan as written before the first UHD disc.
 
 LibreDrive is enabled on this drive with BD raw data read and unrestricted read
 speed (`sdftool --info`, 2026-10-09). What the MakeMKV forums report (checked

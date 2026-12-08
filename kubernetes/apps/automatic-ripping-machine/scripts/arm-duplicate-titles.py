@@ -14,6 +14,7 @@ import collections.abc as _arm_abc
 import itertools as _arm_itertools
 import json as _arm_json
 import pathlib as _arm_pathlib
+import re as _arm_re
 import struct as _arm_struct
 
 _ARM_BD_TICK = 45000
@@ -35,6 +36,13 @@ _ARM_JOIN = 1.0
 # lsdvd's lengths are 0.1% short, and unscaled a part's start lands seconds
 # early against the transcode's chapters, which keep playback time.
 _ARM_DVD_SECOND = {25.0: 1.0, 29.97: 1001 / 1000}
+# lsdvd copies the device path, the label and the IFO's IDs into its -Oy
+# literal unescaped, so an apostrophe in either ends its string early. Those
+# lines are blanked before the literal is read.
+_ARM_LSDVD_FREE_TEXT = _arm_re.compile(
+    r"""^(\s*)'(device|title|vmg_id|provider_id|vts_id)' : (['"]).*\3(,?)$""",
+    _arm_re.MULTILINE,
+)
 # The frames compared either side of a join: small and grey, as what tells a
 # continuing shot from a jump is the picture's structure, not its detail.
 _ARM_FRAME = (64, 36)
@@ -683,15 +691,23 @@ def _arm_dvd_titles(record: dict | None, tracks: dict[int, "Track"]) -> dict[int
     if not mapped or not image:
         message = "the raw copy has no titles, or no image"
         raise ValueError(message)
+    # Decoded leniently: the label is the disc's own bytes, and none of the
+    # free text is read.
     listing = subprocess.run(
         ["lsdvd", "-c", "-d", "-v", "-Oy", image],
         capture_output=True,
-        text=True,
         check=True,
-    ).stdout
+    ).stdout.decode(errors="replace")
+    # libdvdread prints its warnings to the same stdout, ahead of the literal,
+    # and they hold `==`.
+    _, start, literal = _ARM_LSDVD_FREE_TEXT.sub(r"\1'\2' : None\4", listing).partition(
+        "lsdvd = {"
+    )
+    if not start:
+        message = f"lsdvd printed no listing: {listing[:200]!r}"
+        raise ValueError(message)
     disc = {
-        title["ix"]: title
-        for title in _arm_ast.literal_eval(listing.split("=", 1)[1])["track"]
+        title["ix"]: title for title in _arm_ast.literal_eval("{" + literal)["track"]
     }
     titles = {}
     for entry in mapped:

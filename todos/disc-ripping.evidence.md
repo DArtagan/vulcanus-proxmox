@@ -3674,3 +3674,101 @@ here and 151 in job 100, so a title number is only good within its job; the
 stamp's `title_map` is what ties it to the playlist. The stamp's whole 140
 places its parts at 0, 4173.961 and 7141.509 s. The only traceback in the log
 is the `findmnt` one every job logs.
+
+### 2026-12-06 — job 112 a bad disc, job 113 the first UHD: ripped, OOM in transcode
+
+Neither is the SATA link: the host journal has no `ata4` line since the boot of
+2026-10-08 22:25, so jobs 47–113 are clean. MakeMKV ran without
+`_private_data.tar`, so on its built-in SDF.
+
+**Job 112, *Cowboy Bebop* D4 (Blu-ray), `fail`.** MakeMKV stopped at 06:34:46 on
+`Scsi error - HARDWARE ERROR:441E` reading `00022.m2ts`, 1.4 GB into the backup.
+worker-1's kernel ring buffer held 23 `Medium Error` / `L-EC uncorrectable
+error` reads at 16 distinct sectors, in four clusters from 6.36 M to 85.2 M,
+between 06:30 and 08:26; ARM declared the job failed at 08:27. D1–D3 of the same
+set, jobs 109–111, ripped clean on the same drive the days before, so the disc
+and not the drive. It is D13's shape: one bad region fails the job. Will's
+brother to clean and re-rip it.
+
+**Job 113, *Spider-Man: Into the Spider-Verse* (4K UHD), the first UHD disc.**
+Phase 4's feasibility question, answered for this disc: MakeMKV logged
+`MSG:3338 Downloading latest HK`, backed up 54 GB with no read error, and
+`_arm_record_check` passed at 13:52. HandBrake 1.11.2 then encoded title 1
+(2160p HEVC 10-bit, HDR10, mastering 4000 nits, MaxCLL 9877, cropped to
+3840×1608) to SVT-AV1 preset 4. Its encode pass began 13:58:32 and the container
+was OOM-killed at its 8 GiB limit at 13:59:08, HandBrakeCLI at 8.19 GB anon; the
+cgroup's `memory.oom.group` took every process with it. Job 113 is left in
+`transcoding` with an empty `title_1.mkv`.
+
+HandBrake sets `lp=3` on its own, on 1080p as on UHD (job 111's log), so capping
+`--lp` is not a lever the preset has yet pulled. The 1080p control: jobs 110 and
+111 peaked at 4.5 and 4.8 GiB working set.
+
+**Measuring the UHD encode.** One-off pods in the namespace, ARM's 2.25.0 image,
+its preset and ConfigMap, the raw folder read-only, a 3-CPU limit, `taskset -c
+0-4` as ARM's 5 CPUs, sampling the container's cgroup; `anon` is the encoder's
+own memory, the rest file cache. Clip: title 1 from 600 s for 360 s (8,632
+frames). Specs and logs in `captures/uhd-measure/`.
+
+| run | node | `lp` | limit | anon peak | fps | outcome |
+|---|---|---|---|---|---|---|
+| 1 | worker-0 | 3, with ARM's six Opus tracks | 11 GiB | 11.0 GiB | — | OOM-killed |
+| 2 | worker-0 | 3 | 11 GiB | 10.9 GiB at 21% | 2.73 | OOM-killed |
+| 3 | worker-0 | 1 | 11 GiB | **5.4 GiB** | 1.73 | finished, 133 MB |
+| 4 | worker-1 at 28 GiB | 3 | 22 GiB | **15.0 GiB** | 2.68 | finished, 188 MB |
+
+Encoder memory against progress through the clip:
+
+| clip % | 2 | 12 | 23 | 33 | 43 | 55 | 64 | 75 | 86 | 97 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| run 3, `lp=1` (GiB) | 5.0 | 5.1 | 5.2 | 5.2 | 5.2 | 5.2 | 5.3 | 5.3 | 5.3 | 5.3 |
+| run 4, `lp=3` (GiB) | 6.8 | 9.4 | 10.8 | 12.1 | 12.9 | 13.0 | 13.0 | 13.9 | 15.0 | 15.0 |
+
+At `lp=3` the growth never levels off within the clip; it climbs in steps with
+plateaus between. That fits frames queueing ahead of an encoder that cannot keep
+up, the plateaus being easier scenes — a hypothesis, unmeasured. `lp=1` is flat.
+For the full film's 151,653 frames: `lp=1` ≈ 24 h, `lp=3` ≈ 15.7 h. Run 1 took
+worker-0's MemAvailable from 14 GiB to 3.7 GiB, so the larger runs moved to
+worker-1.
+
+**worker-1 enlarged to 28 GiB for the measurement**, by Will's decision: "Let's
+enlarge worker-1, as much as we can, and use that to measure an lp=3 size." Done
+with `qm shutdown 911`, `qm set 911 --memory 28672`, `qm start 911`, not in
+Terraform: `main.tf` still holds 16384, so a `tofu apply` would plan it back.
+28 GiB was the ceiling the host could give: it had 8 GiB free with the ARC at
+15 GiB against a 2 GiB `c_min`, and the extra 12 GiB comes out of the ARC. After
+the start the host read 13.2 GiB available; the node 24.9 GiB allocatable. The
+stop discarded worker-1's PBS dirty bitmap, so the next backup reads its whole
+boot disk.
+
+A full-film `lp=3` run, `uhd-encode-measure-full`, started 01:24 UTC on
+2026-12-07 on worker-1 with a 21 GiB limit, to find whether and where its memory
+levels off.
+
+### 2026-12-07 — the full film at `lp=3`: 18.6 GiB and flat
+
+`uhd-encode-measure-full` encoded all of job 113's title 1 (video only, as run 4)
+on worker-1 at 28 GiB with a 21 GiB limit. HandBrake exited 0 after 62,058 s
+(17.2 h, 2.44 fps average), `sync: got 151654 frames, 151653 expected`,
+`oom_kill 0`. The output is 6.13 GB of AV1 10-bit 3840×1608 and carries the
+source's mastering display metadata and MaxCLL 9877 / MaxFALL 934.
+
+Encoder (anon) memory, sampled every 30 s:
+
+| UTC | 01:25 | 01:55 | 02:25 | 02:55 | 03:55 | 08:00 | 12:00 | 16:00 | 18:25 |
+|---|---|---|---|---|---|---|---|---|---|
+| film % | 0 | ~3 | ~6 | ~9 | ~14 | 39 | 61 | 86 | 98 |
+| anon (GiB) | 6.5 | 14.0 | 16.4 | 17.6 | 18.4 | 18.5 | 18.5 | 18.5 | 18.6 |
+
+The climb that ran through the whole of run 4's clip ends about 14% into the
+film; from there to the end it moved by 0.2 GiB. The plateau is the encoder's,
+not the limit's: the container sat at its 21 GiB limit from 02:31 with the
+excess as file cache, there is no swap, so anon could only have grown by
+squeezing cache or by an OOM kill, and it did the first until 03:55 and then
+stopped.
+
+Not measured: ARM's six Opus tracks (run 1 carried them and tracked run 2
+closely to the OOM), and a full-frame 3840×2160 disc, 34% more pixels per frame.
+
+The host through the run: MemAvailable 3.1–6.0 GiB, ARC down to 2.4 GiB against
+its 2 GiB `c_min`, no OOM on host or worker-1.
