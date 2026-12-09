@@ -17,6 +17,7 @@ Slug `arm-title-selection`. Branch `arm-title-selection`, worktree
 | A whole or its parts, by TheDiscDB's labels | built on the branch, tested; not deployed |
 | MINLENGTH a minute, short titles by TheDiscDB's labels | built on the branch, tested; not deployed |
 | Two jobs given one completed folder | built on the branch, tested; not deployed |
+| Black, silent padding as no content, in a whole and in a group | built on the branch, tested against job 79's playlists; not deployed |
 | Clips TheDiscDB labels that no playlist plays alone | measured: none on our discs; nothing to build |
 
 Deploy only while ARM is idle: a changed script renames the init-scripts
@@ -80,6 +81,25 @@ there.
   *"if we want to do a one-time backfill splitting of titles: that's
   fine"*).
 
+## Job 79: what the labels rule first missed
+
+Its featurette play-all, `01226.mpls`, is `00347` (3.2 s), `00349`
+(*Upstairs*), `00348` (2.7 s), `00350` (*Downstairs*), `00351` (4.5 s).
+TheDiscDB labels `01227` (`00349` + `00351`) and `01228` (`00350` +
+`00351`); `01223`, `01224`, `01235` and `01236` are the same featurettes
+padded other ways. `00347`, `00348` and `00351` are black and silent
+throughout (ffmpeg's `blackdetect` and `volumedetect` on the raw backup,
+2026-12-09: every frame black, −91 dB). The first rule built missed it two
+ways: the group kept its first, unlabelled member (`01223`), so the whole's
+parts weren't the labelled titles; and the whole, its opening black played
+by no part, came to 98.98% played, under 99%, so it wasn't a whole at all.
+ARM transcoded all eight titles in October. Will, 2026-12-09, on the
+padding: black clips are no loss, and *"you can improve on the ARM rule fix
+that way"*. So a group keeps the one TheDiscDB labels, and a whole's still
+pieces, before a part's chapter or played by no part, count as played. Job
+79 now keeps `01227` and `01228` where TheDiscDB knows the disc, and the
+play-all whole where it doesn't.
+
 ## Measured: clips no playlist plays alone
 
 TheDiscDB lists many extras by clip (`00357.m2ts`) rather than playlist:
@@ -101,8 +121,12 @@ lost, and ARM needs no change for clips. The data is reelbarrow's
 2. The next Blu-ray TheDiscDB knows: its job log names TheDiscDB's labels
    (`TheDiscDB labels N titles of <hash>`), and a whole decided by them is
    recorded with `parts` as before.
-3. The one-time split of job 79's `01226.mpls` at its parts' `start`s,
-   lossless, before reelbarrow files it.
+3. Job 79's backfill, once ARM is idle (Will, 2026-12-09: option b, and
+   *"delete `title_75.mkv` afterwards"*): transcode `01227.mpls` and
+   `01228.mpls` from the raw backup with `tools/arm-reencode`, update job
+   79's raw-copy record to `01226` skipped and played by them, and delete
+   `title_75.mkv`, `title_72`, `_73`, `_76`, `_77`, `_84` and `_85` where
+   any remain. Black, silent padding (above) means nothing is lost.
 4. Retire: the permanent facts are already in the docs; delete this spec,
    log the slug.
 
@@ -113,8 +137,8 @@ lost, and ARM needs no change for clips. The data is reelbarrow's
   `completed/` folder.
 - A job corrected to a name a completed folder already has gets a folder of
   its own, or fails; none succeeds with a transcode left in `transcode/`.
-- Job 79's featurettes are two files, `01227` and `01228`, cut from
-  `title_75.mkv` without re-encoding.
+- Job 79's featurettes are two transcodes, of `01227` and `01228`, its
+  record saying so, and `title_75.mkv` is gone.
 
 ## Prompt to open with
 
