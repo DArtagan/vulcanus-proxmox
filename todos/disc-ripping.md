@@ -606,26 +606,33 @@ just ripped the old way (evidence, 2026-10-21):
 
 ## Phase 4 — 4K UHD Blu-ray
 
-**Where it stands, 2026-12-08.** Job 113, *Into the Spider-Verse*, ripped and
-decrypted (MakeMKV fetched the UHD keys itself) and was OOM-killed in HandBrake
-at the pod's 8 GiB. The 2026-12-06 and 2026-12-07 evidence entries have the
-measurements.
+**Where it stands, 2026-12-08.** Job 113, *Into the Spider-Verse*, is finished:
+ripped, its transcode OOM-killed at the pod's 8 GiB, then re-encoded from its
+raw copy at `lp=2` and checked. The 2026-12-06 to 2026-12-08 evidence entries
+have the measurements.
 
 - **Decided 2026-12-06** (Will): "I do want UHD films stored as AV1." Not a
   remux, and not left for a hypothetical later choice.
-- **At `lp=3`**, the preset's setting, the whole film encoded in 17.2 h with
-  the encoder levelling off at 18.6 GiB resident, about 14% in. **`lp=1` and
-  `lp=2` are unmeasured**: the `lp=1` clip run replaced the preset's whole
-  options string, so its 5.4 GiB is not a figure for `lp=1`.
-- **worker-1 is at 24 GiB and ARM's limit at 20Gi**, in `terraform/main.tf` and
-  `deployment.yaml` (Will, 2026-12-08: shrink to 24 and return the rest to the
-  host). The host has no RAM to give beyond it.
-- **Next: job 113 at `lp=2`**, through `tools/arm-reencode/` with `--encopts`
-  carrying the preset's options with only `lp` changed, so the run is ARM's own
-  transcode and, if it passes `--check`, job 113's real one. Its memory and
-  speed decide whether 2160p sources get their own `lp`, and the sizes above.
-- Job 113 is `fail`, its error naming the OOM; its empty transcode folders are
-  gone. Job 112's disc, *Cowboy Bebop* D4, is with Will's brother to clean and
+- **`lp` is SVT-AV1's level of parallelism**, 0 to 6: how many threads and
+  picture buffers it makes, not how many cores it may use. It is the preset's
+  `VideoOptionExtra`, `lp=3` for every disc.
+- **Measured, the whole film:** `lp=3` holds 18.6 GiB (a test pod limited to 3
+  CPUs, so its 2.44 fps is not ARM's); `lp=2` holds 15.6 GiB across the job in
+  ARM's own run, 3.3 of its 5 cores busy, the film in 14.7 h and the disc in
+  18.4 h. `lp=1` is unmeasured.
+- **worker-1 is 24 GiB, ARM's limit 20Gi**; PR #54 lowers the limit to 18Gi,
+  as the rest of worker-1 peaks at 3.9 GiB of its 23.4 GiB (Will, 2026-12-08:
+  shrink to 24 and return the rest to the host). At 18Gi a 4K film at `lp=3`
+  no longer fits, so 2160p sources need their own `lp` before the next UHD disc.
+- **Next, once PR #54 is deployed: `lp=1` on the whole film** in a test pod on
+  worker-1, with ARM's CPUs 1–5 and no CPU limit, the preset's whole options
+  with only `lp` changed, and the six audio tracks. Its peak decides: at about
+  10 GiB or under, UHD takes `lp=1` and worker-1 returns to 16 GiB; at 15 GiB or
+  more, `lp=2` stays and so does 24 GiB.
+- PR #54 also files a movie's film above `extras/` when HandBrake's
+  main-feature guess is never transcoded, as job 113's, title 114, a 4-minute
+  clip under `MINLENGTH`, was not. Job 113's film was moved there by hand.
+- Job 112's disc, *Cowboy Bebop* D4, is with Will's brother to clean and
   re-rip.
 
 What follows is the plan as written before the first UHD disc.

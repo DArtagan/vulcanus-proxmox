@@ -3700,9 +3700,12 @@ was OOM-killed at its 8 GiB limit at 13:59:08, HandBrakeCLI at 8.19 GB anon; the
 cgroup's `memory.oom.group` took every process with it. Job 113 is left in
 `transcoding` with an empty `title_1.mkv`.
 
-HandBrake sets `lp=3` on its own, on 1080p as on UHD (job 111's log), so capping
+Every encode runs at `lp=3`, on 1080p as on UHD (job 111's log), so capping
 `--lp` is not a lever the preset has yet pulled. The 1080p control: jobs 110 and
 111 peaked at 4.5 and 4.8 GiB working set.
+
+> **Corrected 2026-12-08.** `lp=3` is the preset's own `VideoOptionExtra`, not
+> a choice HandBrake makes; it was set when the preset was written.
 
 **Measuring the UHD encode.** One-off pods in the namespace, ARM's 2.25.0 image,
 its preset and ConfigMap, the raw folder read-only, a 3-CPU limit, `taskset -c
@@ -3803,3 +3806,58 @@ three triggers has happened on a disc: none of the nine recorded DVD images
 prints a libdvdread warning, every label is ASCII letters, digits, `_`, `-`
 and spaces, and ARM's `clean_for_filename` strips apostrophes from every
 title a raw folder is named from, so only a title set by hand reaches it.
+
+### 2026-12-08 — job 113 at `lp=2`: ARM's own run, finished
+
+Started 06:01 UTC through `tools/arm-reencode/reencode.py 113 --encopts
+'lp=2:…' --run`, the preset's whole `VideoOptionExtra` with only `lp` changed,
+in ARM's pod with its 20Gi limit, CPUs 1–5 and no CPU limit. HandBrake's log
+shows the options as passed and six Opus tracks; the duplicate check skipped
+117 and 118 (`plays titles 1, 115 in turn`, `1, 116`), as on the first attempt.
+Done 00:23 UTC 2026-12-09; `--check` passed.
+
+| | film, title 1 | titles 115, 116 | whole job |
+|---|---|---|---|
+| time | 14 h 44 m, 2.86 fps | ~1 h 45 m each, 11 min of video each | 18 h 22 m |
+| encoder RSS peak | 15.1 GiB, flat at 14.6 from 07:35 (~10% in) | — | **15.6 GiB** |
+| file | 7.65 GB | 1.43 GB, 1.45 GB | |
+
+From Prometheus across the job: the rest of worker-1, kernel and Talos included
+(node used less ARM's RSS), peaked at **3.9 GiB** of the guest's 23.44 GiB; the
+node's MemAvailable bottomed at 4.1 GiB. The container used 3.31 cores on
+average, 3.38 at most. The host after the run: 7.9 GiB available, ARC 8.2 GiB,
+worker-1's QEMU process at a 24,580 MiB high-water mark — it holds the whole
+24 GiB.
+
+The look between 06:53 and 15:54 UTC was missed, nine hours rather than the
+45 minutes asked for; Prometheus shows no restart and RSS level throughout.
+
+**`lp` is not a core count.** SVT-AV1's `Docs/Parameters.md` (v4.0.0):
+`LevelOfParallelism` "controls the number of threads to create and the number
+of picture buffers to allocate", and "does not indicate the number of threads
+targeted, nor does it constrain the encoder to run on a certain number of
+logical processors"; `taskset` is what pins. So the memory follows the buffers,
+and `lp=2`'s 3.3 cores of ARM's 5 is what its threads fill.
+
+> **The 2026-12-07 speed is not ARM's.** The full-film `lp=3` pod had a 3-CPU
+> limit and was throttled in 89% of CFS periods, using 2.9 cores. Its 2.44 fps
+> against `lp=2`'s 2.86 is that limit, and `lp=2` carrying audio, not `lp`.
+> `lp=3` under ARM's own CPUs is unmeasured. Its 18.6 GiB stands: a CPU quota
+> does not change the buffers allocated.
+
+**The film went to `extras/`.** HandBrake's main-feature guess was title 114,
+`00246.MPLS`, 241 s, under `MINLENGTH` and so never transcoded.
+`_arm_move_main_feature` only moved the mark off a title the duplicate check
+skipped, so no transcoded title held it and `move_files_post` filed all three
+under `extras/`. Every earlier movie Blu-ray's guess was also its longest title
+(jobs 78–97). `--check` passed it, as it checks the files and the record, not
+where the main feature lands. Fixed in PR #54. Job 113's `title_1.mkv` was
+moved above `extras/` by hand, its record's `transcode` and the main-feature
+mark (114 to 1) updated to match, the stop time set, then `--check` (passed on
+the new path) and `--finish`: job 113 is `success`.
+
+**Sizes.** The rest of worker-1 at 3.9 GiB leaves it about 19.5 GiB to spare,
+so ARM's 20Gi could let an encode run the node short before its own limit, the
+failure the limit exists to prevent. PR #54 sets 18Gi: 2.4 GiB over `lp=2`'s
+peak. A 4K film at `lp=3` no longer fits it. worker-1 stays at 24 GiB: 22 GiB
+would spare about 17.5, under the limit.
