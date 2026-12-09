@@ -51,9 +51,10 @@ spec:
             # over-running transcode dies as a container, with the OOM recorded
             # against it: Talos' node-level OOM controller kills whole pod
             # cgroups instead, taking unrelated workloads with it and leaving the
-            # job marked 'transcoding' forever. The node's other pods use under
-            # 1Gi between them.
-            # A 4K film at SVT-AV1 lp=3 holds 18.6Gi resident; 1080p, 4.8Gi.
+            # job marked 'transcoding' forever. The rest of the node, kernel and
+            # Talos included, peaks near 3.9Gi of its 23.4Gi, so it spares ~19.5Gi.
+            # A 4K film holds 15.6Gi resident at SVT-AV1 lp=2 and 18.6Gi at lp=3,
+            # which this limit does not fit; 1080p holds 4.8Gi.
             # The request is sized to a 1080p encode rather than to the idle
             # daemon, as a pod running far above its request is the OOM
             # controller's first victim.
@@ -61,7 +62,7 @@ spec:
             # quota on top of that only throttles the transcode.
             limits:
               devic.es/cdrom: 1
-              memory: 20Gi
+              memory: 18Gi
             requests:
               cpu: 500m
               memory: 4Gi

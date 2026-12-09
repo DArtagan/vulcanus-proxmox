@@ -654,6 +654,29 @@ class EndToEnd(unittest.TestCase):
         self.ns["_arm_duplicate_titles"](str(self.raw), self.job())
         self.assertEqual([t.track_number for t in self.tracks if t.main_feature], ["2"])
 
+    def main_feature_on(self, number: int, video_type: str = "movie") -> list[str]:
+        for track in self.tracks:
+            track.main_feature = track.track_number == str(number)
+        self.ns["_arm_duplicate_titles"](str(self.raw), self.job(video_type))
+        return [t.track_number for t in self.tracks if t.main_feature]
+
+    def test_a_main_feature_under_minlength_moves_to_the_longest_title_kept(
+        self,
+    ) -> None:
+        # Job 113's shape: HandBrake took a 4-minute clip, never transcoded, and
+        # the film was filed under extras/.
+        self.assertEqual(self.main_feature_on(7), ["6"])
+
+    def test_a_main_feature_kept_stays_though_another_is_longer(self) -> None:
+        # Episodes 2 to 5 kept, 2 the longest; the play-all, 6, skipped.
+        self.assertEqual(self.main_feature_on(3, "series"), ["3"])
+
+    def test_a_disc_that_cannot_be_read_still_moves_one_under_minlength(
+        self,
+    ) -> None:
+        (self.raw / "BDMV" / "PLAYLIST" / "00006.mpls").write_bytes(b"garbage")
+        self.assertEqual(self.main_feature_on(7), ["6"])
+
     def test_titles_under_minlength_are_not_compared(self) -> None:
         self.ns["_arm_duplicate_titles"](str(self.raw), self.job())
         self.assertNotIn("00007", "".join(map(str, self.fake.commands)))
