@@ -628,10 +628,16 @@ have the measurements.
   options with `lp` alone changed. **To verify after the deploy:** the next
   UHD disc's job log has `is 2160p: encoded at SVT-AV1 lp=2`, and HandBrake's
   `+ options:` line begins `lp=2`.
-- **Being measured: `lp` above 3 for DVD and 1080p**, which leave about 1.5
-  and 1 of ARM's 5 cores idle at `lp=3` (Will, 2026-12-09: test higher levels
-  while speed and headroom remain). A clip sweep at `lp` 3 to 6 on a *Cowboy
-  Bebop* episode and 20 minutes of *Robin Hood*, under ARM's CPUs.
+- **Built, not yet deployed: the preset at `lp=6` for 1080p and DVD**, 17%
+  and 23% faster than `lp=3` to the same byte (Will, 2026-12-09: "we should be
+  targetting lp=6, as long as we can find a remedy for the alerts"). **To
+  verify after the deploy:** the next Blu-ray's `+ options:` begins `lp=6`.
+- **Built, not yet deployed: the `cpu-contention` alerts**, replacing the
+  chart's `NodeSystemSaturation`, which `lp` 4 and above trips on every 1080p
+  encode. Backtested silent over 30 days and able to fire. **To verify after
+  the deploy:** the three rules load (`kubectl get prometheusrule
+  cpu-contention`) and `NodeSystemSaturation` is gone from Prometheus' rules;
+  the first 1080p job at `lp=6` raises no Pushover.
 - Job 112's disc, *Cowboy Bebop* D4, is with Will's brother to clean and
   re-rip.
 
