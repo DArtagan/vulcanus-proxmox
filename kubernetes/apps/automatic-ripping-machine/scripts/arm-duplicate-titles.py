@@ -106,11 +106,12 @@ def _arm_duplicate_titles(srcpath: str, job: "Job") -> dict[int, str]:
             "Transcoding every title, as the disc's structure cannot be read: %r",
             error,
         )
+        _arm_move_main_feature(job, tracks, {})
         return {}
 
     for number, reason in sorted(skip.items()):
         logging.info("Title %s is not transcoded: it %s", number, reason)
-    _arm_move_main_feature(tracks, skip)
+    _arm_move_main_feature(job, tracks, skip)
     _arm_record_scan(job, titles, skip, wholes, orders)
     _arm_notify(job, titles, skip, wholes, orders)
     return skip
@@ -733,14 +734,16 @@ def _arm_dvd_titles(record: dict | None, tracks: dict[int, "Track"]) -> dict[int
     return titles
 
 
-def _arm_move_main_feature(tracks: dict[int, "Track"], skip: dict[int, str]) -> None:
-    # A movie's transcodes are named from the HandBrake track marked as its main
-    # feature, and a skipped title has no transcode to name.
-    if not any(tracks[number].main_feature for number in skip):
-        return
-    for number in skip:
-        tracks[number].main_feature = False
+def _arm_move_main_feature(
+    job: "Job", tracks: dict[int, "Track"], skip: dict[int, str]
+) -> None:
+    # Gives the main-feature mark to the longest title that will be transcoded,
+    # unless one of them already holds it.
     kept = [track for number, track in tracks.items() if number not in skip]
+    if not kept or any(track.main_feature for track in kept):
+        return
+    for track in job.tracks.filter_by(source="HandBrake"):
+        track.main_feature = False
     max(kept, key=lambda track: track.length).main_feature = True
     db.session.commit()
 
