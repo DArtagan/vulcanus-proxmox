@@ -3965,3 +3965,37 @@ The DVD clips were too short to hold 15 minutes over 2; a whole DVD film at
 other tenants, ran 18% busy at `lp=3` and 24% at `lp=6`, against 6% idle;
 steal stayed at 0.2%, so the host was not short of CPU. Whether the node's
 other pods were slowed was not measured.
+
+### 2026-12-09 — what `lp=6` costs the rest of the cluster, for the load alert
+
+Will, 2026-12-09: "It sounds like we should be targetting lp=6, as long as we
+can find a remedy for the alerts." Measured over the sweep before choosing one.
+
+**worker-1's other tenants.** Their CPU wait (PSI "some", per container, all
+but ARM's), summed, against an hour with no encode:
+
+| window | summed tenant wait | worst tenant, 5-min |
+|---|---|---|
+| quiet, 14:35–15:35 | 0.006 | 1% |
+| job 113, `lp=2` | 0.024 | 2% |
+| 1080p `lp=3` | 0.063 | victoria-logs 3% |
+| 1080p `lp=6` | 0.122 | a backup pod 6%, victoria-logs 5% |
+| DVD `lp=6` | 0.081 | victoria-logs 3% |
+
+`lp=6` doubles `lp=3`'s cost to the tenants, and the worst of them still waits
+6% of the time. Over 30 days the worst 15-minute wait of any container outside
+ARM was soft-serve's 17%, on 2026-12-01 and 12-06, both during `lp=3` jobs
+holding 4 cores; no container outside ARM ever passed 25%.
+
+**The rest of the host.** worker-1 has 6 vCPUs of the host's 12 threads (6
+cores); with worker-0's 8, the control plane's 2 and PBS's 2 it is
+overcommitted. Steal on worker-0 rose from 0.1% quiet to 0.8% at `lp=3` and
+1.4% at `lp=6`, the control plane's to 1.1%; etcd's commit p99 averaged 0.385 s
+quiet and 0.417 s at `lp=6`, inside its 0.25–0.42 s baseline.
+
+**The alert.** `NodeSystemSaturation` is the chart's
+`node_load1 / cores > 2` for 15 minutes, a warning, which the route sends to
+Pushover. It fired on no node in the 30 days before the sweep. Load counts
+runnable threads, so on worker-1 it measures how many encoder threads queue
+for the encoder's own five CPUs, as `docs/automatic-ripping-machine.md`
+already says, and not whether anything else waits.
