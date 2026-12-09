@@ -3881,3 +3881,39 @@ and wins by being the only one ranked. Any UHD disc with a 1080p clip on it
 gets the same guess. PR #54's rule, the longest title transcoded unless one
 already holds the mark, does not depend on HandBrake's guess, so it covers
 this as well as a guess under `MINLENGTH` or skipped as a repeat.
+
+### 2026-12-09 — `lp=1` on the whole film: 6.1 GiB and 1.2 cores; stopped at 37%
+
+`uhd-encode-lp1`, a test pod on worker-1 after PR #54's deploy, ran job 113's
+title 1 as ARM would: the preset's whole options with only `lp=1`, the six Opus
+tracks with ARM's bitrates and names, `taskset -c 1-5`, no CPU limit, a 16Gi
+memory limit. HandBrake's log shows the options as passed and `Level of
+Parallelism: 1`. Encode pass from 02:15 UTC; stopped by Will's decision at
+15:39, 36.7% in, with what it was for measured.
+
+| `lp` | film encoder RSS | cores in use | film fps | film time |
+|---|---|---|---|---|
+| 1 | **6.1 GiB**, flat from the first sample to 37% | 1.26 | 1.16 avg | ~37 h projected |
+| 2 | 15.1 GiB (15.6 across the job) | 3.32 | 2.86 | 14.7 h |
+| 3 | 18.6 GiB | not measured under ARM's CPUs | — | — |
+
+The memory moved 0.25 GiB from 02:19 to 15:39, through the 14% where `lp=3`'s
+climb ended. At about two days a disc with the drive held, Will, 2026-12-09:
+"Two days per UHD disc is too slow right now. For the time being, let's tune
+it for UHD discs to be run at lp=2. In the future, once a backlog of discs have
+been ripped through, we may go to lp=1 for UHD and release more memory for
+other services."
+
+**Cores at `lp=3` on lower resolutions**, from Prometheus over each encode, of
+the five ARM's jobs run on:
+
+| encode | source | mean cores | peak cores | peak RSS |
+|---|---|---|---|---|
+| *Pinky* D3, re-encode | DVD | 3.52 | 3.63 | 1.37 GiB |
+| *Robin Hood* film, re-encode | DVD | 3.53 | 3.69 | 0.87 GiB |
+| *A New Era*, re-encode | 1080p BD | 4.10 | 4.18 | 5.89 GiB |
+| *Cowboy Bebop* D2, job 110 | 1080p BD | 3.73 | 4.31 | 4.25 GiB |
+| *Cowboy Bebop* D3, job 111 | 1080p BD | 4.01 | 4.15 | 4.54 GiB |
+
+A DVD leaves about 1.5 of the 5 cores idle at `lp=3`, a 1080p Blu-ray about
+1. These are the container's cores, HandBrake's decode and Opus included.
