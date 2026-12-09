@@ -3861,3 +3861,23 @@ so ARM's 20Gi could let an encode run the node short before its own limit, the
 failure the limit exists to prevent. PR #54 sets 18Gi: 2.4 GiB over `lp=2`'s
 peak. A 4K film at `lp=3` no longer fits it. worker-1 stays at 24 GiB: 22 GiB
 would spare about 17.5, under the limit.
+
+### 2026-12-08 — why HandBrake guessed a 4-minute clip: 2160p is outside its ranking
+
+ARM does no main-feature detection of its own: `get_track_info` marks the title
+HandBrake's `-t 0 --scan` prints `+ Main Feature` under. That is
+`hb_bd_main_feature` in `libhb/bd.c`, the same in 1.11.2 and on master
+(read 2026-12-08). It ranks titles by video format, then duration, then
+chapter count, inside `if (title->duration > longest_duration * 0.7 &&
+bdvideo->format < 8)`. libbluray's `BLURAY_VIDEO_FORMAT_2160P` is **8**, so
+no 2160p title is ever ranked. Its own table, `ranks[9] = {0, 1, 3, 2, 6, 5, 7,
+4, 8}`, gives format 8 the highest rank, and the line inside the block tests
+`format <= 8`: the ranking was written to include 2160p, and the outer `< 8`
+shuts it out, by every appearance a bug.
+
+On job 113's disc, re-scanned per title: titles 1, 115 and 116 are HEVC
+2160p; title 114, `00246.MPLS`, 4:01, is the disc's only H.264 1080p title,
+and wins by being the only one ranked. Any UHD disc with a 1080p clip on it
+gets the same guess. PR #54's rule, the longest title transcoded unless one
+already holds the mark, does not depend on HandBrake's guess, so it covers
+this as well as a guess under `MINLENGTH` or skipped as a repeat.
