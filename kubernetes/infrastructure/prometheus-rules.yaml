@@ -634,3 +634,97 @@ spec:
               and see docs/talos.md and todos/etcd-disk-latency.md. The
               structural fix is a SLOG; the interim mitigation is the widened
               leader-election durations already in the control-plane patch.
+---
+# Replaces the chart's NodeSystemSaturation, disabled in prometheus.yaml. Its
+# load average counts runnable threads, so on worker-1 it counted ARM's encoder
+# threads queueing for the encoder's own CPUs and fired with nothing else
+# waiting. These ask whether anything other than the encoder is kept off a CPU.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cpu-contention
+spec:
+  groups:
+    - name: cpu-contention
+      rules:
+        # Which pod is suffering. PSI's CPU "some" share is the time a task in
+        # the container was runnable and no CPU was free to run it, so it
+        # rises when other work holds the CPUs, with or without a CPU limit;
+        # CFS throttling, CPUThrottlingHigh's measure, is a container's own
+        # quota and never happens here, where nothing has one. ARM's namespace
+        # is excluded: its encoder waits on its own threads by design. 25% sits
+        # above every container outside it over 30 days, the worst 17%.
+        - alert: ContainerCPUContention
+          expr: |
+            rate(container_pressure_cpu_waiting_seconds_total{
+              job="kubelet", container!="", namespace!="automatic-ripping-machine"
+            }[15m]) > 0.25
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} is waiting for CPU."
+            description: >-
+              Container {{ $labels.container }} on {{ $labels.node }} had a task
+              runnable but not running {{ $value | humanizePercentage }} of the
+              last 15 minutes: other work holds the CPUs. See what is using them
+              with: kubectl top pod -A --sort-by=cpu
+
+        # The node as a whole, which A cannot see: a host service such as etcd
+        # or kubelet, which has no container series, a pod living too short to
+        # hold A's 15 minutes, or contention spread thinly over many pods. Not
+        # on worker-1 while ARM's namespace uses over a core: its encode alone
+        # puts node wait to 66%, while idle ARM uses none and a rip 0.06 of a
+        # core. Both sides average 15 minutes, so the encode's wait drains from
+        # the first as the second falls. Outside encodes the worst 15 minutes
+        # in 30 days was 5.6% on the control plane, 13% on worker-0 and 15% on
+        # worker-1. Blocked I/O is counted in load average and not here; the
+        # optical drive and the shares have alerts of their own.
+        - alert: NodeCPUContention
+          expr: |
+            (
+              rate(node_pressure_cpu_waiting_seconds_total{job="node-exporter"}[15m])
+              * on (instance) group_left (node)
+              label_replace(kube_node_info, "instance", "$1:9100", "internal_ip", "(.+)")
+              > 0.25
+            )
+            unless on (node) (
+              sum by (node) (
+                rate(container_cpu_usage_seconds_total{
+                  job="kubelet", namespace="automatic-ripping-machine", container!=""
+                }[15m])
+              ) > 1
+            )
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Tasks on {{ $labels.node }} are waiting for CPU.
+            description: >-
+              A runnable task on {{ $labels.node }} found no CPU free
+              {{ $value | humanizePercentage }} of the last 15 minutes. If no
+              ContainerCPUContention fires with it, look outside the pods:
+              talosctl --nodes {{ $labels.instance | reReplaceAll ":9100" "" }} top
+
+        # ContainerCPUContention reads cadvisor's PSI series, which a kubelet,
+        # cadvisor or Talos change could stop exposing, and an alert on a series
+        # that is gone never fires. Only on a node whose cadvisor is being
+        # scraped: one that is down is TargetDown's and KubeNodeNotReady's.
+        # Every node runs DaemonSet pods, so one with none of these series has
+        # lost them.
+        - alert: ContainerCPUPressureMissing
+          expr: |
+            (max by (node) (up{job="kubelet", metrics_path="/metrics/cadvisor"}) == 1)
+            unless on (node)
+            count by (node) (container_pressure_cpu_waiting_seconds_total{job="kubelet", container!=""})
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.node }} reports no per-container CPU pressure."
+            description: >-
+              cadvisor on {{ $labels.node }} is scraped but exposes no
+              container_pressure_cpu_waiting_seconds_total, so
+              ContainerCPUContention cannot fire there. Check the kubelet's
+              cadvisor output for the metric after any Talos or Kubernetes
+              upgrade.

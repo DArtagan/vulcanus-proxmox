@@ -144,7 +144,7 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
 | `VideoQualitySlider` | `26` | the CRF for Blu-rays; lower is higher quality and larger. DVDs get 24, from `--quality 24` in `HB_ARGS_DVD` |
 | `VideoPreset` | `4` | SVT-AV1's speed/efficiency trade, 0 slowest to 13 fastest |
 | `VideoTune` | `psnr` | the rate-distortion target; the options below add the perceptual work back |
-| `VideoOptionExtra` | `lp=3:enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s` | options passed to SVT-AV1 as written: the level of parallelism, then HandBrake's own AV1 tuning |
+| `VideoOptionExtra` | `lp=6:enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s` | options passed to SVT-AV1 as written: the level of parallelism, then HandBrake's own AV1 tuning |
 | `VideoProfile`, `VideoLevel` | `auto` | chosen by the encoder from the stream |
 | `VideoMultiPass`, `VideoTurboMultiPass` | `false` | one pass |
 | `VideoAvgBitrate` | `15000` | unused: only read when `VideoQualityType` is a bitrate |
@@ -223,12 +223,15 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
   grainy DVD shrank 2% and the animated Blu-ray 11%, at 3.9 times the
   encoding time, and on or off looked the same. One preset also serves
   animation and live action, which want different strengths.
-- **`lp=3`** is SVT-AV1's *level of parallelism* (0–6, 0 choosing from the
-  core count). It sets how many threads and pictures in flight the encoder
-  uses, and so its memory; it *"does not indicate the number of threads
-  targeted, nor does it constrain the encoder to run on a certain number of
-  logical processors"* (`Docs/Parameters.md`). CPUs 1–5 run about 80% busy
-  during an encode, so level 3 nearly fills the five CPUs the job is given.
+- **`lp=6`** is SVT-AV1's *level of parallelism* (0–6, 0 choosing from the
+  core count), at its highest. It sets how many threads and pictures in
+  flight the encoder uses, and so its memory; it *"does not indicate the
+  number of threads targeted, nor does it constrain the encoder to run on a
+  certain number of logical processors"* (`Docs/Parameters.md`). Against
+  level 3, on CPUs 1–5, it encodes a 1080p episode 17% faster and a DVD 23%
+  faster, using 4.85 of the five CPUs against 4.07; the files come out the
+  same to the byte, as it changes only the scheduling. A 1080p encode then
+  holds 5.7 GiB.
   A 2160p title is encoded at **level 2** instead, by the same edit to ARM
   that names its audio: at level 3 a 4K film holds 18.6 GiB, over ARM's
   memory limit, and at level 2 15.6 GiB, about 15 hours for the film. Level 1

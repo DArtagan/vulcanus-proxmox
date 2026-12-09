@@ -3999,3 +3999,43 @@ Pushover. It fired on no node in the 30 days before the sweep. Load counts
 runnable threads, so on worker-1 it measures how many encoder threads queue
 for the encoder's own five CPUs, as `docs/automatic-ripping-machine.md`
 already says, and not whether anything else waits.
+
+### 2026-12-09 — `lp=6` for 1080p and DVD, and the alert that replaces load average
+
+Will, 2026-12-09: "It sounds like we should be targetting lp=6, as long as we
+can find a remedy for the alerts", then, of the six remedies considered, a
+rule on what matters alongside disabling the chart's.
+
+**What each rule covers that `NodeSystemSaturation` did.** Load average counts
+every runnable thread, host services and short-lived pods included, and those
+blocked on I/O. Per-container PSI exists only for pod containers, on all three
+nodes; etcd, kubelet and containerd have none. So three rules replace it:
+
+- `ContainerCPUContention`, per container outside ARM's namespace, PSI CPU
+  wait over 25% for 15 minutes: which pod is suffering.
+- `NodeCPUContention`, node PSI over 25% for 15 minutes, except on worker-1
+  while ARM's namespace uses over a core: host services, pods too brief for
+  the first rule, and contention spread thin. ARM's namespace measured 0.00
+  cores idle, 0.06 at most ripping, 3.3 encoding at `lp=2` and 4.1 at `lp=3`.
+- `ContainerCPUPressureMissing`, any node whose cadvisor is scraped but
+  carries no container CPU-pressure series, for an hour: a series that
+  vanishes would otherwise silence the first rule.
+
+Blocked I/O is left uncovered; the optical drive and the shares have alerts of
+their own.
+
+**Thresholds, from 30 days to the sweep.** No container outside ARM's
+namespace waited over 25% in any 15 minutes; the worst was soft-serve's 17%,
+during `lp=3` jobs. Node wait outside encodes peaked at 5.6% on the control
+plane, 13.1% on worker-0 and 15.1% on worker-1. Worker-0's one 51% episode,
+2026-12-06 21:30–22:30, was the `lp=3` clip run on worker-0, an ARM-namespace
+test pod using 2.45 cores, which the encode suppression would also have
+covered had it been on worker-1; it is the only point there over 15%.
+
+**Backtested** against the recorded series by
+`captures/uhd-measure/rule-backtest.py`, which reads each expression from
+`prometheus-rules.yaml`: none of the three is true at any point in the 30 days
+to the sweep, through the sweep, or through job 113's `lp=2` run. As controls,
+the container rule without its ARM exclusion and the node rule without its
+encode suppression are each true 101.8 hours in the 30 days and 4.4 hours of
+the sweep, on ARM's containers and the encodes' nodes, so both can fire.
