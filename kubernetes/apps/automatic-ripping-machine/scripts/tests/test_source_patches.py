@@ -25,6 +25,7 @@ import sqlite3
 import struct
 import subprocess
 import tempfile
+import textwrap
 import types
 import unittest
 from pathlib import Path
@@ -37,6 +38,7 @@ RIPPER = "/opt/arm/arm/ripper"
 ARM_LOG = "/home/arm/logs/arm.log"
 RAW_COPY_PY = "/usr/local/bin/arm-raw-copy.py"
 WHOLE_DISC_PY = "/usr/local/bin/arm-whole-disc.py"
+TITLE_LABELS_PY = "/usr/local/bin/arm-title-labels.py"
 DUPLICATE_TITLES_PY = "/usr/local/bin/arm-duplicate-titles.py"
 TITLE_CHARSET_PY = "/usr/local/bin/arm-title-charset.py"
 AUDIO_TRACKS_PY = "/usr/local/bin/arm-audio-tracks.py"
@@ -46,7 +48,7 @@ FIX_JOB_TITLE = "def fix_job_title(job):\n    return job.title\n"
 
 SECTOR = 2048
 PACKET = 192
-APPLIED = 22
+APPLIED = 25
 
 
 def load_script(name: str) -> str:
@@ -77,6 +79,8 @@ class Patcher:
         self.raw_copy.write_text(load_script("arm-raw-copy.py"))
         self.whole_disc = self.root / "arm-whole-disc.py"
         self.whole_disc.write_text(load_script("arm-whole-disc.py"))
+        self.title_labels = self.root / "arm-title-labels.py"
+        self.title_labels.write_text(load_script("arm-title-labels.py"))
         self.duplicate_titles = self.root / "arm-duplicate-titles.py"
         self.duplicate_titles.write_text(load_script("arm-duplicate-titles.py"))
         self.title_charset = self.root / "arm-title-charset.py"
@@ -102,6 +106,7 @@ class Patcher:
             (ARM_LOG, self.log),
             (RAW_COPY_PY, self.raw_copy),
             (WHOLE_DISC_PY, self.whole_disc),
+            (TITLE_LABELS_PY, self.title_labels),
             (DUPLICATE_TITLES_PY, self.duplicate_titles),
             (TITLE_CHARSET_PY, self.title_charset),
             (AUDIO_TRACKS_PY, self.audio_tracks),
@@ -160,6 +165,9 @@ class Patching(unittest.TestCase):
             order.index("duplicate-titles-code"), order.index("duplicate-titles-scan")
         )
         self.assertLess(
+            order.index("title-labels-code"), order.index("duplicate-titles-code")
+        )
+        self.assertLess(
             order.index("audio-tracks-code"), order.index("audio-tracks-args")
         )
         self.assertLess(order.index("identify-code"), order.index("identify-dvd"))
@@ -208,6 +216,65 @@ class Patching(unittest.TestCase):
         self.assertNotIn(
             "_arm_source_patch title-charset-code", self.p.utils.read_text()
         )
+
+    def test_a_move_onto_a_file_already_there_fails_the_job(self) -> None:
+        # Job 110: nine transcodes refused, one at a time, and the job passed.
+        self.p.run()
+        body = next(
+            new
+            for name, _, _, new in patcher_namespace()["EDITS"]
+            if name == "move-refused-fails"
+        )
+        ns = {"RipperException": RipperError, "logging": logging}
+        code = (
+            "def move_files_main(old_file, new_file, base_path):\n"
+            "    if not __import__('os').path.isfile(new_file):\n"
+            "        moved.append(old_file)\n"
+            "    else:\n" + body
+        )
+        exec(compile(code, "utils.py", "exec"), ns)  # noqa: S102
+        ns["moved"] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            there = Path(tmp, "title_8.mkv")
+            there.write_bytes(b"D1's")
+            with self.assertRaisesRegex(RipperError, "already exists"):
+                ns["move_files_main"]("transcode/title_8.mkv", str(there), tmp)
+            ns["move_files_main"]("transcode/title_9.mkv", f"{tmp}/title_9.mkv", tmp)
+        self.assertEqual(ns["moved"], ["transcode/title_9.mkv"])
+
+    def test_a_corrected_title_takes_a_folder_of_its_own(self) -> None:
+        # Jobs 109 and 110, both corrected to Cowboy Bebop (1998-1999): the
+        # second's folder takes the job's stage, as the first rip's did.
+        body = next(
+            new
+            for name, _, _, new in patcher_namespace()["EDITS"]
+            if name == "completed-folder-unique"
+        )
+        checked = []
+
+        def check_for_dupe_folder(have_dupes, path, job):  # noqa: ANN001, ANN202
+            checked.append((have_dupes, path))
+            return f"{path}_{job.stage}"
+
+        utils = types.SimpleNamespace(
+            fix_job_title=lambda _job: "Cowboy Bebop (1998-1999)",
+            check_for_dupe_folder=check_for_dupe_folder,
+        )
+        job = types.SimpleNamespace(
+            stage="179643815517",
+            config=types.SimpleNamespace(COMPLETED_PATH="/root/video/completed/"),
+        )
+        ns = {
+            "utils": utils,
+            "os": os,
+            "job": job,
+            "have_dupes": True,
+            "type_sub_folder": "movies",
+        }
+        exec(compile(textwrap.dedent(body), "arm_ripper.py", "exec"), ns)  # noqa: S102
+        folder = "/root/video/completed/movies/Cowboy Bebop (1998-1999)"
+        self.assertEqual(checked, [(True, folder)])
+        self.assertEqual(ns["final_directory"], f"{folder}_179643815517")
 
     def test_patch_names_are_not_prefixes_of_each_other(self) -> None:
         # The marker check is a substring test, so a name that prefixes another

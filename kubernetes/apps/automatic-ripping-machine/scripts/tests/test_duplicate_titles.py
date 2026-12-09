@@ -116,12 +116,18 @@ def load(test: unittest.TestCase, fake: FakeSubprocess | None = None) -> dict:
         NOTIFY_TITLE="ARM notification",
         notify=lambda _job, _title, body: ns["notices"].append(body),
     )
-    code = load_script("arm-duplicate-titles.py")
-    exec(compile(code, "arm-duplicate-titles.py", "exec"), ns)  # noqa: S102
+    # Appended in this order to handbrake.py: the labels first, as the
+    # duplicate-titles code calls them. TheDiscDB is a test's to answer.
+    for name in ("arm-title-labels.py", "arm-duplicate-titles.py"):
+        exec(compile(load_script(name), name, "exec"), ns)  # noqa: S102
+    ns["arm_title_labels"] = lambda job: ns["labels"].get(job.job_id)
+    ns["labels"] = {}
     return ns
 
 
-def title(*segments: tuple, chapters: list[float] | None = None) -> dict:
+def title(
+    *segments: tuple, chapters: list[float] | None = None, playlist: str = ""
+) -> dict:
     """Build a title of segments (source, start, end), one unit a second."""
     segs = [(source, start, end, float(end - start)) for source, start, end in segments]
     if chapters is None:
@@ -129,7 +135,11 @@ def title(*segments: tuple, chapters: list[float] | None = None) -> dict:
         for _, start, end, _ in segs:
             chapters.append(at)
             at += end - start
-    return {"segments": segs, "chapters": chapters, "source": {}}
+    return {
+        "segments": segs,
+        "chapters": chapters,
+        "source": {"playlist": playlist} if playlist else {},
+    }
 
 
 def back_to_back(*parts: dict) -> dict:
@@ -730,6 +740,22 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(list(skip), [6])
         self.assertEqual(len(self.ns["notices"]), 1)
         self.assertIn("title 6", self.ns["notices"][0])
+
+    def test_a_known_discs_unlabelled_short_title_is_skipped_and_recorded(
+        self,
+    ) -> None:
+        # Title 7, 16 s, on a disc TheDiscDB knows and doesn't label it: under
+        # MINLENGTH it's never a track; a minute's floor lets it in, and the
+        # labels leave it out.
+        self.ns["cfg"].arm_config["MINLENGTH"] = 10
+        (self.raw / "BDMV" / "PLAYLIST" / "00007.mpls").write_bytes(
+            mpls([("00099", 0, 16 * TICK)], [(1, 0, 0)])
+        )
+        self.ns["labels"][80] = {"00001.mpls": ("Episode 1", "Episode")}
+        skip = self.ns["_arm_duplicate_titles"](str(self.raw), self.job())
+        self.assertIn(7, skip)
+        self.assertIn("TheDiscDB labels it as nothing to keep", skip[7])
+        self.assertEqual(self.titles()[7]["reason"], "played_by_kept_titles")
 
     def test_a_disc_of_neither_kind_is_left_alone(self) -> None:
         job = self.job()

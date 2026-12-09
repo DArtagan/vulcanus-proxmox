@@ -82,6 +82,7 @@ def _arm_duplicate_titles(srcpath: str, job: "Job") -> dict[int, str]:
         if minimum <= track.length <= maximum
     }
     series = job.video_type == "series"
+    labels = arm_title_labels(job)
     try:
         titles, skip, wholes, orders = {}, {}, [], []
         # A Blu-ray is scanned whatever its count, as the scan is its title map.
@@ -97,8 +98,9 @@ def _arm_duplicate_titles(srcpath: str, job: "Job") -> dict[int, str]:
         }
         # A whole and two parts, or nothing to compare.
         if len(remaining) > _ARM_MIN_PARTS:
-            repeats, wholes = _arm_duplicates(remaining, series=series)
+            repeats, wholes = _arm_duplicates(remaining, series=series, labels=labels)
             skip.update(repeats)
+        skip.update(_arm_short(titles, tracks, skip, labels))
     except Exception as error:  # noqa: BLE001
         # Skipping is an economy. Whatever it trips on costs encoding time,
         # never the job.
@@ -396,16 +398,33 @@ def _arm_ssim(first: bytes, second: bytes) -> float:
     return sum(scores) / len(scores)
 
 
+def _arm_short(
+    titles: dict[int, dict],
+    tracks: dict[int, "Track"],
+    skip: dict[int, str],
+    labels: dict | None,
+) -> dict[int, str]:
+    # On a disc TheDiscDB knows, a short title it doesn't label as worth
+    # having: a menu, a logo, a stinger.
+    return {
+        number: _ArmSkip("is short, and TheDiscDB labels it as nothing to keep")
+        for number, title in titles.items()
+        if number not in skip
+        and arm_too_short(labels, title["source"], int(tracks[number].length))
+    }
+
+
 def _arm_duplicates(
-    titles: dict[int, dict], *, series: bool
+    titles: dict[int, dict], *, series: bool, labels: dict | None = None
 ) -> tuple[dict[int, str], list[dict]]:
     # A whole is a title that two or more others, each inside it and none
-    # overlapping another, play between them. A series keeps the parts, since
-    # each episode is an item of its own in the library. Otherwise the whole is
-    # kept when its parts follow one another with a chapter at each join: the
-    # encode has a keyframe at every chapter, so the parts can be cut from it
-    # without re-encoding. Parts that interleave, as with featurettes cut into
-    # a film, are kept apart.
+    # overlapping another, play between them. Where TheDiscDB labels the disc,
+    # its labels say which to keep (arm_keep_parts). Otherwise a series keeps
+    # the parts, since each episode is an item of its own in the library, and
+    # a movie disc the whole when its parts follow one another with a chapter
+    # at each join: the encode has a keyframe at every chapter, so the parts
+    # can be cut from it without re-encoding. Parts that interleave, as with
+    # featurettes cut into a film, are kept apart.
     units = {number: _arm_units(title["segments"]) for number, title in titles.items()}
     titles = {number: title for number, title in titles.items() if units[number]}
 
@@ -418,7 +437,9 @@ def _arm_duplicates(
             titles[whole]["segments"], [titles[part]["segments"] for part in parts]
         )
         if played >= _ARM_COVERED * units[whole]:
-            wholes.append(_arm_whole(titles, whole, parts, series=series))
+            wholes.append(
+                _arm_whole(titles, whole, parts, series=series, labels=labels)
+            )
 
     skip = _arm_whole_skips(titles, units, wholes)
     _arm_unskip(titles, units, skip)
@@ -465,7 +486,12 @@ def _arm_parts(
 
 
 def _arm_whole(
-    titles: dict[int, dict], whole: int, parts: list[int], *, series: bool
+    titles: dict[int, dict],
+    whole: int,
+    parts: list[int],
+    *,
+    series: bool,
+    labels: dict | None = None,
 ) -> dict:
     # Where each part starts in `whole`, whether they interleave, and whether
     # the whole is the one to keep.
@@ -492,8 +518,33 @@ def _arm_whole(
             {"title": part, "start": round(start, 3)} for (start, _), part in spans
         ],
         "interleaved": interleaved,
-        "keep_whole": not (series or interleaved or not joined),
+        "keep_whole": _arm_keep_whole(
+            arm_keep_parts(
+                labels,
+                titles[whole],
+                [titles[part] for part in parts],
+            ),
+            series=series,
+            interleaved=interleaved,
+            joined=joined,
+        ),
     }
+
+
+def _arm_keep_whole(
+    labelled: bool | None,  # noqa: FBT001 - arm_keep_parts' three answers
+    *,
+    series: bool,
+    interleaved: bool,
+    joined: bool,
+) -> bool:
+    # TheDiscDB's labels first, where they say; a whole whose parts interleave
+    # can't be cut back into them, so its parts are kept whatever is labelled.
+    if interleaved:
+        return False
+    if labelled is not None:
+        return not labelled
+    return not (series or not joined)
 
 
 def _arm_whole_skips(
