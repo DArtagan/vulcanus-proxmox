@@ -3917,3 +3917,51 @@ the five ARM's jobs run on:
 
 A DVD leaves about 1.5 of the 5 cores idle at `lp=3`, a 1080p Blu-ray about
 1. These are the container's cores, HandBrake's decode and Opus included.
+
+### 2026-12-09 — `lp` 3 to 6 on 1080p and DVD, and the load alerts it raised
+
+`lp-sweep`, a test pod on worker-1 under ARM's conditions (`taskset -c 1-5`,
+no CPU limit, the preset's whole options with only `lp` changed, ARM's audio
+arguments for each title), encoded *Cowboy Bebop* D3's title 8 (a 24-minute
+1080p episode, 35,182 frames) and 20 minutes of *Robin Hood*'s DVD film at
+`lp` 3, 4, 5 and 6, one after another. HandBrake logged the level asked for
+each time; no OOM. Wall time includes HandBrake's scan and subtitle pass.
+
+| run | wall | vs `lp=3` | cores | encoder RSS peak | file |
+|---|---|---|---|---|---|
+| 1080p `lp=3` | 3,440 s | — | 4.07 | 3.6 GiB | 588,146,356 B |
+| 1080p `lp=4` | 3,032 s | −12% | 4.56 | 4.4 GiB | same to the byte |
+| 1080p `lp=5` | 2,973 s | −14% | 4.64 | 4.5 GiB | same |
+| 1080p `lp=6` | 2,866 s | −17% | 4.85 | 5.7 GiB | same |
+| DVD `lp=3` | 947 s | — | 3.51 | 0.76 GiB | 333,554,173 B |
+| DVD `lp=4` | 818 s | −14% | 4.10 | 0.84 GiB | same to the byte |
+| DVD `lp=5` | 778 s | −18% | 4.28 | 1.07 GiB | same |
+| DVD `lp=6` | 730 s | −23% | 4.60 | 1.41 GiB | same |
+
+Every level gave the same file size to the byte, so `lp` is not changing the
+encode. Beyond `lp=4` the gain is small for its cost: `lp=5` adds 2% on 1080p.
+
+**`NodeSystemSaturation` fired three times, during `lp` 4, 5 and 6 on 1080p**:
+17:24–17:34, 18:14–18:47 and 19:03–19:35 UTC. It is kube-prometheus's rule,
+`node_load1` per core over 2 for 15 minutes. It had not fired on worker-1 in
+the 30 days before the sweep, job 113's `lp=2` run included. Load is the count
+of runnable threads, and each level adds threads queued for the same five
+CPUs. Worker-1 over each run, past its first five minutes:
+
+| run | load/core mean, max | minutes over 2 | CPU busy | CPU pressure | steal |
+|---|---|---|---|---|---|
+| 1080p `lp=3` | 1.56, 2.29 | 1 | 72% | 0.46 | 0.2% |
+| 1080p `lp=4` | 2.55, 3.39 | 43 | 80% | 0.70 | 0.2% |
+| 1080p `lp=5` | 2.88, 3.82 | 44 | 82% | 0.75 | 0.2% |
+| 1080p `lp=6` | 3.80, 4.84 | 43 | 86% | 0.86 | 0.2% |
+| DVD `lp=3` | 1.20, 1.64 | 0 | 63% | 0.32 | 0.2% |
+| DVD `lp=4` | 2.09, 2.79 | 6 | 74% | 0.51 | 0.3% |
+| DVD `lp=5` | 1.98, 2.22 | 3 | 76% | 0.56 | 0.3% |
+| DVD `lp=6` | 3.00, 3.62 | 8 | 82% | 0.72 | 0.2% |
+
+The DVD clips were too short to hold 15 minutes over 2; a whole DVD film at
+`lp=4`, averaging 2.09, likely would. The control, job 111's 1080p encode at
+`lp=3` under ARM, averaged 1.67. CPU 0, kept off the encode for the node's
+other tenants, ran 18% busy at `lp=3` and 24% at `lp=6`, against 6% idle;
+steal stayed at 0.2%, so the host was not short of CPU. Whether the node's
+other pods were slowed was not measured.
