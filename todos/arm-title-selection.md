@@ -121,12 +121,22 @@ lost, and ARM needs no change for clips. The data is reelbarrow's
 2. The next Blu-ray TheDiscDB knows: its job log names TheDiscDB's labels
    (`TheDiscDB labels N titles of <hash>`), and a whole decided by them is
    recorded with `parts` as before.
-3. Job 79's backfill, once ARM is idle (Will, 2026-12-09: option b, and
-   *"delete `title_75.mkv` afterwards"*): transcode `01227.mpls` and
-   `01228.mpls` from the raw backup with `tools/arm-reencode`, update job
-   79's raw-copy record to `01226` skipped and played by them, and delete
-   `title_75.mkv`, `title_72`, `_73`, `_76`, `_77`, `_84` and `_85` where
-   any remain. Black, silent padding (above) means nothing is lost.
+3. Job 79's backfill, after the deploy and once ARM is idle (Will says
+   when): `tools/arm-reencode/reencode.py 79` with `--run`, `--check`,
+   then `--finish`. The tool runs ARM's own patched code, so the deployed
+   rule picks `01227` and `01228`, skips `01226`, and rewrites the record;
+   `--finish` deletes the December `title_75.mkv` with the rest of the old
+   transcodes (Will, 2026-12-09: option b, *"delete `title_75.mkv`
+   afterwards"*). It re-encodes the film too, about 2.5 hours (Will:
+   *"Re-encoding the film is a cost I accept, for the ability to use
+   reencode.py."*). Job 79's last run is `checked` in the tool's state,
+   which `--run` refuses: clear it first. Black, silent padding (above)
+   means nothing is lost.
+
+   Left alone: `completed/movies/Downton-Abbey (2019)/`, the October run's
+   film and eight extras, padded duplicates among them, which the December
+   re-encode superseded. It is reelbarrow's superseded-sources' to delete
+   (Will, 2026-12-09: *"Leave it for superseded-sources."*).
 4. Retire: the permanent facts are already in the docs; delete this spec,
    log the slug.
 
