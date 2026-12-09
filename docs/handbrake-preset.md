@@ -4,11 +4,12 @@ ARM transcodes every title it keeps with one custom HandBrake preset,
 `vulcanus-handbrake-preset`. It is the JSON file `vulcanus-handbrake-preset.json`
 in ARM's ConfigMap (`kubernetes/apps/automatic-ripping-machine/config-map.yaml`),
 loaded for DVDs and Blu-rays alike by `--preset-import-file` in `HB_ARGS_DVD`
-and `HB_ARGS_BD`. Three things sit beside it and change what it produces: DVDs
-get a lower CRF from `HB_ARGS_DVD` (*Video encoder*), every title's audio
-tracks are chosen and set by an edit to ARM (*Audio tracks named per title*),
+and `HB_ARGS_BD`. Four things sit beside it and change what it produces: DVDs
+get a lower CRF from `HB_ARGS_DVD` (*Video encoder*), a 2160p title gets a
+lower level of parallelism from an edit to ARM (*Video encoder*), every title's
+audio tracks are chosen and set by that edit (*Audio tracks named per title*),
 and subtitle flags are cleared (*Arguments beside the preset*). This page
-explains every setting in the preset and those three, grouped by what the
+explains every setting in the preset and those four, grouped by what the
 group is for: what the setting does, what is considered good practice, and
 where this preset departs from it. How ARM runs the encode (one at a time, on
 CPUs 1–5 of `piraeus-worker-1`) is in
@@ -228,6 +229,12 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
   targeted, nor does it constrain the encoder to run on a certain number of
   logical processors"* (`Docs/Parameters.md`). CPUs 1–5 run about 80% busy
   during an encode, so level 3 nearly fills the five CPUs the job is given.
+  A 2160p title is encoded at **level 2** instead, by the same edit to ARM
+  that names its audio: at level 3 a 4K film holds 18.6 GiB, over ARM's
+  memory limit, and at level 2 15.6 GiB, about 15 hours for the film. Level 1
+  holds 6.1 GiB and takes about 37 hours, which is too slow while discs are
+  waiting to be ripped. The edit passes the preset's own options with `lp`
+  alone changed, as `--encopts` replaces them whole.
 - **Keyframes** fall every 10 s (`keyint=10s`, as HandBrake's own presets
   have it, against SVT-AV1's default of about 5 s), plus one at each chapter
   start, which HandBrake forces in CRF mode (`force_key_frames` in

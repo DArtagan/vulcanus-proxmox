@@ -606,32 +606,32 @@ just ripped the old way (evidence, 2026-10-21):
 
 ## Phase 4 — 4K UHD Blu-ray
 
-**Where it stands, 2026-12-08.** Job 113, *Into the Spider-Verse*, is finished:
+**Where it stands, 2026-12-09.** Job 113, *Into the Spider-Verse*, is finished:
 ripped, its transcode OOM-killed at the pod's 8 GiB, then re-encoded from its
-raw copy at `lp=2` and checked. The 2026-12-06 to 2026-12-08 evidence entries
+raw copy at `lp=2` and checked. The 2026-12-06 to 2026-12-09 evidence entries
 have the measurements.
 
 - **Decided 2026-12-06** (Will): "I do want UHD films stored as AV1." Not a
   remux, and not left for a hypothetical later choice.
+- **Decided 2026-12-09** (Will): UHD at `lp=2` for now; `lp=1`, at about two
+  days a disc, perhaps once the backlog is ripped, to release memory.
 - **`lp` is SVT-AV1's level of parallelism**, 0 to 6: how many threads and
-  picture buffers it makes, not how many cores it may use. It is the preset's
-  `VideoOptionExtra`, `lp=3` for every disc.
-- **Measured, the whole film:** `lp=3` holds 18.6 GiB (a test pod limited to 3
-  CPUs, so its 2.44 fps is not ARM's); `lp=2` holds 15.6 GiB across the job in
-  ARM's own run, 3.3 of its 5 cores busy, the film in 14.7 h and the disc in
-  18.4 h. `lp=1` is unmeasured.
-- **worker-1 is 24 GiB, ARM's limit 20Gi**; PR #54 lowers the limit to 18Gi,
-  as the rest of worker-1 peaks at 3.9 GiB of its 23.4 GiB (Will, 2026-12-08:
-  shrink to 24 and return the rest to the host). At 18Gi a 4K film at `lp=3`
-  no longer fits, so 2160p sources need their own `lp` before the next UHD disc.
-- **Next, once PR #54 is deployed: `lp=1` on the whole film** in a test pod on
-  worker-1, with ARM's CPUs 1–5 and no CPU limit, the preset's whole options
-  with only `lp` changed, and the six audio tracks. Its peak decides: at about
-  10 GiB or under, UHD takes `lp=1` and worker-1 returns to 16 GiB; at 15 GiB or
-  more, `lp=2` stays and so does 24 GiB.
-- PR #54 also files a movie's film above `extras/` when HandBrake's
-  main-feature guess is never transcoded, as job 113's, title 114, a 4-minute
-  clip under `MINLENGTH`, was not. Job 113's film was moved there by hand.
+  picture buffers it makes, not how many cores it may use. The preset's
+  `VideoOptionExtra` sets `lp=3`.
+- **Measured, the whole film:** `lp=3` 18.6 GiB; `lp=2` 15.6 GiB across the
+  job, 3.3 of ARM's 5 cores, the film in 14.7 h and the disc in 18.4 h; `lp=1`
+  6.1 GiB, 1.3 cores, the film ~37 h.
+- **Sizes, deployed with PR #54:** worker-1 24 GiB, ARM's limit 18Gi, which a
+  4K film at `lp=3` does not fit.
+- **Built, not yet deployed: a 2160p title is encoded at `lp=2`**, by the
+  audio edit, which reads each title's scan already. It passes the preset's
+  options with `lp` alone changed. **To verify after the deploy:** the next
+  UHD disc's job log has `is 2160p: encoded at SVT-AV1 lp=2`, and HandBrake's
+  `+ options:` line begins `lp=2`.
+- **Being measured: `lp` above 3 for DVD and 1080p**, which leave about 1.5
+  and 1 of ARM's 5 cores idle at `lp=3` (Will, 2026-12-09: test higher levels
+  while speed and headroom remain). A clip sweep at `lp` 3 to 6 on a *Cowboy
+  Bebop* episode and 20 minutes of *Robin Hood*, under ARM's CPUs.
 - Job 112's disc, *Cowboy Bebop* D4, is with Will's brother to clean and
   re-rip.
 
