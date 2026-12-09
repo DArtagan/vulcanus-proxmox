@@ -116,10 +116,13 @@ def load(test: unittest.TestCase, fake: FakeSubprocess | None = None) -> dict:
         NOTIFY_TITLE="ARM notification",
         notify=lambda _job, _title, body: ns["notices"].append(body),
     )
-    # Appended in this order to handbrake.py: the labels first, as the
-    # duplicate-titles code calls them. TheDiscDB is a test's to answer.
+    # Loaded in the order they are appended to handbrake.py: the labels code
+    # first, as the duplicate-titles code calls it.
     for name in ("arm-title-labels.py", "arm-duplicate-titles.py"):
         exec(compile(load_script(name), name, "exec"), ns)  # noqa: S102
+    # No test reaches TheDiscDB. A test sets the labels its job's disc has in
+    # ns["labels"], by job ID; a job with none set is a disc TheDiscDB
+    # doesn't know.
     ns["arm_title_labels"] = lambda job: ns["labels"].get(job.job_id)
     ns["labels"] = {}
     return ns

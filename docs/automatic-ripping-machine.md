@@ -500,20 +500,21 @@ Titles that each play at least 99% of the other's clips are **one title**, and o
 
 - **Copies**, playing their clips in the same order, keep the lowest-numbered.
 - **Shuffles**, playing them in different orders, are playlist obfuscation: a disc offers an episode or a film as dozens or hundreds of playlists, only one of them in order, and the player's BD-J program picks it. The PBS releases of *Downton Abbey* from season 5 on cut one episode a disc this way, and Lionsgate does it to films. MakeMKV runs the BD-J program to guess, and on job 100's disc made none. On a Blu-ray the one kept is the one whose joins match best, from 1 − SSIM between the frames either side of each join, summed. In order, a join continues a shot; out of order, nearly every join is a jump. It picked the playlists published for *Downton Abbey* S6 D1 (job 100) from 150 and 148 shuffles. It is a guess, and the one a disc cut only at scene changes would defeat, as was reported on *Moonlight*. So the notification names the title kept, its score and the runner-up's, and a wrong pick is transcoded by hand from the raw copy. A DVD's shuffles are all transcoded, as reading its frames would mean reading cells out of the ISO.
-- **A shuffle with a still picture cut in** is one title too. A Blu-ray title that plays at least 95% of another and, beyond it, only pieces whose frames at their start, quarters and end all match, is grouped with it. Job 100's disc cut its 60 s anti-ripping card, "Copy detected (or a rip tool is running…)", into one decoy, which no other title plays. The 95% bounds the frames read to near-matches, so a disc without shuffles reads none. A black, silent lead-in or end card is a still picture too: job 79 offers each featurette three ways, alone, after 3 s of black, and before 4.5 s of black, and they are one title.
-- **Which of a group is kept** is the one TheDiscDB labels, where it labels exactly one, and no joins are read; it is the one a whole's parts are named by.
+- **A shuffle with a still picture cut in** is one title too. A Blu-ray title that plays at least 95% of another and, beyond it, only pieces whose frames at their start, quarters and end all match, is grouped with it. Job 100's disc cut its 60 s anti-ripping card, "Copy detected (or a rip tool is running…)", into one decoy, which no other title plays. The 95% bounds the frames read to near-matches, so a disc without shuffles reads none. Black, silent padding counts as a still picture too. Some discs offer one featurette several times over, once on its own, once after a few seconds of black and once followed by a black end card, and these copies are treated as one title.
+
+When TheDiscDB labels exactly one title in a group, that title is kept and no frames are compared. Of a featurette's padded copies, the labelled one is the copy a play-all's parts need to be for their labels to decide it, below.
 
 The rest of the comparison sees only the title kept, so a play-all of a shuffled episode is still found.
 
-A **whole** is a title played by two or more others, its **parts**, each inside it and none overlapping another. Which of the two is kept is TheDiscDB's labels' to say first, where it knows the disc, since a play-all of featurettes and a documentary in parts have the same structure:
+A **whole** is a title made up of two or more other titles, its **parts**, played one after another. Each part lies inside the whole, and no two parts overlap. Black, silent padding in the whole counts as covered by the parts, as in the groups above. That includes a few seconds of black at the start that no part plays, and black just before a part's chapter. A featurette play-all often has both, and without this it would fall short of the 99% a whole has to be covered.
 
-- **The parts**, when TheDiscDB labels each and leaves the whole unlabelled or calls it only "Play All" (job 79's *Upstairs Cast* and *Downstairs Cast*, whose whole it calls *Play All*).
+Either the whole or its parts are transcoded, not both. A play-all of featurettes and a documentary in parts are built the same way, so the disc's structure can't tell them apart, but TheDiscDB's labels can. On a disc TheDiscDB knows, the choice is made as follows:
 
-A whole's black, silent padding, a lead-in no part plays or one before a part's chapter, counts as played by its parts and as their join, as in a group above. Job 79's play-all opens on 3.2 s of black, which left it 98.98% played by its parts, short of the 99% a whole needs.
-- **The whole**, when it labels the whole by another name and none of its parts, or the whole or a part as the film (`MainMovie`): *Spider-Verse*'s film is its feature and its credits, two titles, and one whole.
-- **Parts that interleave are kept apart** whatever is labelled, as below.
+- **Keep the parts** when TheDiscDB labels every part, and the whole either has no label or is called only "Play All". A featurette play-all usually looks like this: each featurette has its own name, and the whole is just "Play All".
+- **Keep the whole** when TheDiscDB names the whole but none of its parts, or when it labels the whole or any part as the film (`MainMovie`). A film can be split into the feature and its end credits, two titles that TheDiscDB labels together as the film. *Spider-Verse* is one example.
+- **Parts that interleave are always kept apart**, whatever the labels say; see below.
 
-Otherwise, and on a disc TheDiscDB doesn't know:
+If TheDiscDB doesn't know the disc, or its labels fit none of these cases, the disc's structure decides:
 
 - **A series keeps the parts**: each episode is an item of its own in the library, and the play-all is skipped.
 - **A movie disc keeps the whole** when its parts follow one another with a chapter at each join, and skips the parts. A documentary in parts stays one uninterrupted file, and its encode has a keyframe at each chapter, so a part can be cut from it later without re-encoding.

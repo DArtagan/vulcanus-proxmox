@@ -19,13 +19,14 @@ the disc, those labels decide two things structure alone can't:
   Unlabelled short titles on a known disc are menus, logos and stingers.
 
 A disc TheDiscDB doesn't know, or one it can't be asked about, keeps ARM's
-structural rule and MINLENGTH alone. Asked once a job, by the content hash
-the raw copy's record holds, as reelbarrow asks it.
+structural rule and MINLENGTH alone. It is asked by the content hash the raw
+copy's record holds, as reelbarrow asks it.
 
 Appended to handbrake.py, before the duplicate-titles code, which calls
-`arm_title_labels`; it uses that module's os, logging and utils.
+`arm_title_labels`; it uses that module's logging and utils.
 """
 
+import http.client as _arm_labels_http
 import json as _arm_labels_json
 import urllib.request as _arm_labels_request
 
@@ -55,43 +56,40 @@ _ARM_UNWANTED = frozenset({"Other"})
 # Below this, a title on a disc TheDiscDB knows is transcoded only if labelled.
 _ARM_UNLABELLED_MINIMUM = 420
 
-_arm_labels: dict[int, dict[str, tuple[str, str]] | None] = {}
-
 
 def arm_title_labels(job: "Job") -> dict[str, tuple[str, str]] | None:
-    """Return the disc's labels, by source in lower case.
+    """Ask TheDiscDB for the labels of the job's disc.
 
-    A source is a playlist (`00800.mpls`) or a DVD title (`01`), its label a
-    (name, type) its release records agree on. None: TheDiscDB doesn't know
-    the disc, or couldn't be asked.
+    Returns a dict from each title's source, in lower case, to its label: a
+    source is a playlist (`00800.mpls`) or a DVD title (`01`), and a label
+    the (name, type) pair that every release record labelling it agrees on.
+    Returns None when the disc has no content hash, TheDiscDB doesn't know
+    it, or TheDiscDB can't be asked; the caller then decides without labels,
+    so none of these fails the job.
     """
-    if job.job_id not in _arm_labels:
-        _arm_labels[job.job_id] = _arm_ask(job)
-    return _arm_labels[job.job_id]
-
-
-def _arm_ask(job: "Job") -> dict[str, tuple[str, str]] | None:
     record = utils._arm_raw_copy(job) or {}  # noqa: SLF001
     content_hash = record.get("thediscdb_content_hash")
     if not content_hash:
         return None
+    request = _arm_labels_request.Request(
+        _ARM_LABELS_API,
+        data=_arm_labels_json.dumps(
+            {"query": _ARM_LABELS_QUERY, "variables": {"hash": content_hash}}
+        ).encode(),
+        headers={"Content-Type": "application/json"},
+    )
     try:
-        request = _arm_labels_request.Request(
-            _ARM_LABELS_API,
-            data=_arm_labels_json.dumps(
-                {"query": _ARM_LABELS_QUERY, "variables": {"hash": content_hash}}
-            ).encode(),
-            headers={"Content-Type": "application/json"},
-        )
         with _arm_labels_request.urlopen(  # noqa: S310
             request, timeout=_ARM_LABELS_TIMEOUT
         ) as response:
             reply = _arm_labels_json.load(response)
-        labels = _arm_agreed(reply, content_hash)
-    except Exception:
-        # The labels sharpen a choice ARM can make without them.
-        logging.warning("TheDiscDB's labels could not be read", exc_info=True)
+    except (OSError, _arm_labels_http.HTTPException, ValueError) as error:
+        # Unreachable, timed out, an HTTP error status (URLError and
+        # HTTPError are OSErrors), a connection cut mid-reply, or a body that
+        # isn't JSON.
+        logging.warning("TheDiscDB could not be asked: %r", error)
         return None
+    labels = _arm_agreed(reply, content_hash)
     if labels is None:
         logging.info("TheDiscDB doesn't know %s", content_hash)
     else:
@@ -99,12 +97,39 @@ def _arm_ask(job: "Job") -> dict[str, tuple[str, str]] | None:
     return labels
 
 
-def _arm_agreed(reply: dict, content_hash: str) -> dict[str, tuple[str, str]] | None:
-    # Each source's label where every release record labelling it agrees;
-    # None when no record holds the disc.
+def _arm_agreed(reply: object, content_hash: str) -> dict[str, tuple[str, str]] | None:
+    """Read the labels for one disc out of TheDiscDB's reply.
+
+    A source keeps its label only where every release record that labels it
+    gives the same one. Returns None when no release record holds a disc
+    with `content_hash`, and also when the reply carries GraphQL errors or
+    isn't shaped as the query asks, which are logged.
+    """
+    if (
+        not isinstance(reply, dict)
+        or reply.get("errors")
+        or not isinstance(reply.get("data"), dict)
+    ):
+        logging.warning("TheDiscDB's reply holds no labels: %.500r", reply)
+        return None
+    try:
+        return _arm_agreed_labels(reply["data"], content_hash)
+    except (KeyError, TypeError, AttributeError) as error:
+        logging.warning("TheDiscDB's reply isn't shaped as asked: %r", error)
+        return None
+
+
+def _arm_agreed_labels(
+    data: dict, content_hash: str
+) -> dict[str, tuple[str, str]] | None:
+    """Collect each source's label where its release records agree.
+
+    Returns None when no release record holds the disc. Raises KeyError,
+    TypeError or AttributeError where `data` isn't shaped as the query asks.
+    """
     found: dict[str, set[tuple[str, str]]] = {}
     known = False
-    for node in reply["data"]["mediaItems"]["nodes"]:
+    for node in data["mediaItems"]["nodes"]:
         for release in node.get("releases") or []:
             for disc in release.get("discs") or []:
                 if (disc.get("contentHash") or "").upper() != content_hash.upper():

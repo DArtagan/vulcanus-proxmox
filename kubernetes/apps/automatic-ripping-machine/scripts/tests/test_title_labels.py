@@ -11,6 +11,7 @@ whole it calls "Play All"; *Spider-Verse*'s film, its feature and credits two
 titles; Robin Hood's making-of, one documentary it names whole.
 """
 
+import http.client
 import io
 import json
 import logging
@@ -78,6 +79,8 @@ class Asking(unittest.TestCase):
         self.asked.append(request)
         if isinstance(self.answer, Exception):
             raise self.answer
+        if isinstance(self.answer, bytes):
+            return io.BytesIO(self.answer)
         return io.BytesIO(json.dumps(self.answer).encode())
 
     def labels(self, content_hash: str | None = HASH) -> dict | None:
@@ -97,11 +100,6 @@ class Asking(unittest.TestCase):
         self.assertEqual(self.asked[0]["variables"], {"hash": HASH})
         self.assertEqual(self.asked[0]["headers"], {"Content-Type": "application/json"})
 
-    def test_asked_once_a_job(self) -> None:
-        self.labels()
-        self.ns["arm_title_labels"](types.SimpleNamespace(job_id=79))
-        self.assertEqual(len(self.asked), 1)
-
     def test_a_disc_it_doesnt_hold_has_none(self) -> None:
         self.answer = reply(content_hash="0" * 32)
         self.assertIsNone(self.labels())
@@ -113,6 +111,29 @@ class Asking(unittest.TestCase):
     def test_unreachable_is_unknown(self) -> None:
         self.answer = OSError("timed out")
         self.assertIsNone(self.labels())
+
+    def test_a_connection_cut_mid_reply_is_unknown(self) -> None:
+        self.answer = http.client.IncompleteRead(b"{")
+        self.assertIsNone(self.labels())
+
+    def test_a_reply_that_isnt_json_is_unknown(self) -> None:
+        self.answer = b"<html>502 Bad Gateway</html>"
+        self.assertIsNone(self.labels())
+
+    def test_a_graphql_error_is_unknown(self) -> None:
+        self.answer = {"errors": [{"message": "rate limited"}], "data": None}
+        self.assertIsNone(self.labels())
+
+    def test_a_reply_shaped_otherwise_is_unknown(self) -> None:
+        self.answer = {"data": {"mediaItems": None}}
+        self.assertIsNone(self.labels())
+
+    def test_a_fault_of_its_own_is_raised(self) -> None:
+        # Only TheDiscDB's failures are taken as a disc it doesn't know; a bug
+        # here surfaces, and the caller transcodes every title and logs it.
+        self.ns["_arm_agreed_labels"] = lambda *_: 1 / 0
+        with self.assertRaises(ZeroDivisionError):
+            self.labels()
 
     def test_records_that_disagree_label_nothing(self) -> None:
         one = reply(("01226.mpls", "Play All", "Extra"))

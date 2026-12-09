@@ -382,8 +382,8 @@ EDITS = [
         # A title corrected by hand is filed under its new name, and ARM
         # builds that folder without the check that gave the first its
         # `_<stage>` suffix, so two jobs corrected to one name shared a folder
-        # and the second's moves were all refused (jobs 109 and 110). In
-        # arm_ripper.py's rip_visual_media.
+        # and the second's moves were all refused. In arm_ripper.py's
+        # rip_visual_media.
         "completed-folder-unique",
         f"{RIPPER}/arm_ripper.py",
         (
