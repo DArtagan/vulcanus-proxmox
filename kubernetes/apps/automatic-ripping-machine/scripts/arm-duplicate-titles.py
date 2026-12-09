@@ -737,10 +737,8 @@ def _arm_dvd_titles(record: dict | None, tracks: dict[int, "Track"]) -> dict[int
 def _arm_move_main_feature(
     job: "Job", tracks: dict[int, "Track"], skip: dict[int, str]
 ) -> None:
-    # A movie's main feature is filed above extras/, and only a transcoded title
-    # has a file to file there. HandBrake's guess can be a title skipped as a
-    # repeat, or one under MINLENGTH that is never transcoded at all: job 113's
-    # was a 4-minute clip, and the film went to extras/.
+    # Gives the main-feature mark to the longest title that will be transcoded,
+    # unless one of them already holds it.
     kept = [track for number, track in tracks.items() if number not in skip]
     if not kept or any(track.main_feature for track in kept):
         return
