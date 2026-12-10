@@ -58,15 +58,23 @@ class _ArmSkip(str):  # noqa: SLOT000
     """Why a title isn't transcoded, and the title kept that plays it.
 
     It reads as the reason wherever that is logged or notified. `played_by` is
-    set where no whole's parts say what plays the title.
+    set where no whole's parts say what plays the title. `recorded` is the
+    record's reason: `played_by_kept_titles` unless nothing plays the title.
     """
 
     played_by: int | None
+    recorded: str
 
     # ARM's Python is 3.10, which has no typing.Self.
-    def __new__(cls, reason: str, played_by: int | None = None) -> "_ArmSkip":  # noqa: PYI034
+    def __new__(  # noqa: PYI034
+        cls,
+        reason: str,
+        played_by: int | None = None,
+        recorded: str = "played_by_kept_titles",
+    ) -> "_ArmSkip":
         skip = super().__new__(cls, reason)
         skip.played_by = played_by
+        skip.recorded = recorded
         return skip
 
 
@@ -143,7 +151,11 @@ def _arm_settle(
                 break
             played_by = onward
         settled[number] = (
-            _ArmSkip(str(reason), played_by)
+            _ArmSkip(
+                str(reason),
+                played_by,
+                getattr(reason, "recorded", "played_by_kept_titles"),
+            )
             if played_by != getattr(reason, "played_by", None)
             else reason
         )
@@ -497,7 +509,10 @@ def _arm_short(
     (`arm_too_short`). Titles already in `skip` keep their own reason.
     """
     return {
-        number: _ArmSkip("is short, and TheDiscDB labels it as nothing to keep")
+        number: _ArmSkip(
+            "is short, and TheDiscDB labels it as nothing to keep",
+            recorded="short_and_unlabelled",
+        )
         for number, title in titles.items()
         if number not in skip
         and arm_too_short(labels, title, int(tracks[number].length))
@@ -1022,7 +1037,8 @@ def _arm_record_scan(
     }
     for number, reason in skip.items():
         entry = by_number[number]
-        entry |= {"transcode": None, "reason": "played_by_kept_titles"}
+        recorded = getattr(reason, "recorded", "played_by_kept_titles")
+        entry |= {"transcode": None, "reason": recorded}
         played_by = getattr(reason, "played_by", None)
         if played_by is not None and part_of.get(number) != played_by:
             entry["played_by"] = key(played_by)

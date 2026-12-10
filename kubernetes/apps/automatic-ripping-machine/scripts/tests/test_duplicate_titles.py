@@ -754,11 +754,21 @@ class EndToEnd(unittest.TestCase):
         (self.raw / "BDMV" / "PLAYLIST" / "00007.mpls").write_bytes(
             mpls([("00099", 0, 16 * TICK)], [(1, 0, 0)])
         )
-        self.ns["labels"][80] = {"00001.mpls": ("Episode 1", "Episode")}
+        self.ns["labels"][80] = {"00001.mpls": ("Episode 1", "Episode", None)}
         skip = self.ns["_arm_duplicate_titles"](str(self.raw), self.job())
         self.assertIn(7, skip)
         self.assertIn("TheDiscDB labels it as nothing to keep", skip[7])
-        self.assertEqual(self.titles()[7]["reason"], "played_by_kept_titles")
+        # Nothing plays it, so the record doesn't say something does: the
+        # manifest's contract refuses a title played by kept titles that
+        # names none.
+        self.assertEqual(
+            {k: v for k, v in self.titles()[7].items() if k != "handbrake_title"},
+            {
+                "playlist": "00007.mpls",
+                "transcode": None,
+                "reason": "short_and_unlabelled",
+            },
+        )
 
     def test_a_disc_of_neither_kind_is_left_alone(self) -> None:
         job = self.job()
