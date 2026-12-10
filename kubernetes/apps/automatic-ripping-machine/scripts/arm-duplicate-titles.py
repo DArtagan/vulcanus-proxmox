@@ -47,8 +47,8 @@ _ARM_LSDVD_FREE_TEXT = _arm_re.compile(
 # continuing shot from a jump is the picture's structure, not its detail.
 _ARM_FRAME = (64, 36)
 # Frames this alike are one picture. A piece of a clip whose frames all match
-# its first is a still card, like the anti-ripping warning job 100's disc
-# splices into a decoy.
+# its first is a still card, like the anti-ripping warning a disc splices into
+# a decoy playlist, or black padding.
 _ARM_STILL = 0.01
 
 
@@ -84,21 +84,27 @@ def _arm_duplicate_titles(srcpath: str, job: "Job") -> dict[int, str]:
     series = job.video_type == "series"
     try:
         titles, skip, wholes, orders = {}, {}, [], []
+        labels = arm_title_labels(job)
         # A Blu-ray is scanned whatever its count, as the scan is its title map.
         if job.disctype == "bluray":
             titles = _arm_bluray_titles(srcpath, tracks)
         elif len(tracks) > _ARM_MIN_PARTS:
             titles = _arm_dvd_titles(utils._arm_raw_copy(job), tracks)  # noqa: SLF001
-        skip, orders = _arm_orders(
-            srcpath if job.disctype == "bluray" else None, titles
-        )
+        bluray = srcpath if job.disctype == "bluray" else None
+        skip, orders = _arm_orders(bluray, titles, labels)
         remaining = {
             number: title for number, title in titles.items() if number not in skip
         }
         # A whole and two parts, or nothing to compare.
         if len(remaining) > _ARM_MIN_PARTS:
-            repeats, wholes = _arm_duplicates(remaining, series=series)
+            repeats, wholes = _arm_duplicates(
+                remaining,
+                series=series,
+                labels=labels,
+                still=_arm_stills(bluray),
+            )
             skip.update(repeats)
+        skip.update(_arm_short(titles, tracks, skip, labels))
     except Exception as error:  # noqa: BLE001
         # Skipping is an economy. Whatever it trips on costs encoding time,
         # never the job.
@@ -166,27 +172,44 @@ def _arm_notify(
 
 
 def _arm_orders(
-    srcpath: str | None, titles: dict[int, dict]
+    srcpath: str | None, titles: dict[int, dict], labels: dict | None = None
 ) -> tuple[dict[int, str], list[dict]]:
-    # One title of each group that plays the same clips: playlist obfuscation
-    # offers an episode or a film as hundreds of playlists of its clips in
-    # different orders, only one of them in order. Kept is the first, when they
-    # all play their clips in one order, and on a Blu-ray otherwise the one
-    # whose joins match best. A DVD's are left to _arm_duplicates, as reading
-    # its frames would mean reading cells out of the ISO.
+    """Keep one title of each group that plays the same content.
+
+    Playlist obfuscation offers an episode or a film as hundreds of playlists
+    of its clips in different orders, only one of them in order. A disc also
+    offers one featurette as several playlists that differ only by black,
+    silent padding, which `_arm_same_content` groups as still pictures.
+
+    The title kept is, in order of precedence:
+
+    - the one TheDiscDB labels, where it labels exactly one of the group. The
+      padded copies of a featurette read as different orders, and the copy
+      labelled is the one a play-all's parts must be for their labels to
+      decide it; of a shuffled episode, it is the copy a contributor played.
+    - the first, when all play their clips in one order.
+    - on a Blu-ray, the one whose joins match best (`_arm_mismatch`). A DVD's
+      shuffles are left to `_arm_duplicates`, as reading its frames would mean
+      reading cells out of the ISO.
+
+    Returns the titles skipped, each with its reason, and an entry in
+    `orders` for each choice made by the joins, for the record and the
+    notification.
+    """
     skip, orders, cache = {}, [], {}
-    still = (
-        None if srcpath is None else (lambda piece: _arm_still(srcpath, piece, cache))
-    )
+    still = _arm_stills(srcpath, cache)
     for group in _arm_same_content(titles, still):
         order = {
             number: tuple(segment[:3] for segment in titles[number]["segments"])
             for number in group
         }
-        if len(set(order.values())) > 1 and srcpath is None:
+        labelled = _arm_labelled(group, titles, labels)
+        if labelled is None and len(set(order.values())) > 1 and srcpath is None:
             continue
         mismatch = None
-        if len(set(order.values())) > 1:
+        if labelled is not None:
+            kept = labelled
+        elif len(set(order.values())) > 1:
             try:
                 mismatch = {
                     number: _arm_mismatch(srcpath, titles[number]["segments"], cache)
@@ -233,6 +256,40 @@ def _arm_orders(
                     f"plays title {kept}'s clips out of order", kept
                 )
     return skip, orders
+
+
+def _arm_stills(
+    srcpath: str | None, cache: dict | None = None
+) -> _arm_abc.Callable[[tuple], bool] | None:
+    """Return a test of whether a piece of a Blu-ray clip is a still picture.
+
+    The test takes a piece as the segments hold it, (clip, start, end,
+    seconds), and reads each frame once into `cache`. Returns None for a DVD
+    (`srcpath` None), whose frames are inside the ISO, so nothing on a DVD is
+    taken as still.
+    """
+    if srcpath is None:
+        return None
+    frames = {} if cache is None else cache
+    return lambda piece: _arm_still(srcpath, piece, frames)
+
+
+def _arm_labelled(
+    group: list[int], titles: dict[int, dict], labels: dict | None
+) -> int | None:
+    """Return the one title of `group` TheDiscDB labels as worth keeping.
+
+    A label of type `Other` (a menu, a logo) doesn't count. Returns None when
+    no title, or more than one, is labelled.
+    """
+    found = [
+        number
+        for number in group
+        if labels
+        and (label := arm_label(labels, titles[number]["source"])) is not None
+        and label[1] not in _ARM_UNWANTED
+    ]
+    return found[0] if len(found) == 1 else None
 
 
 def _arm_same_content(
@@ -396,16 +453,53 @@ def _arm_ssim(first: bytes, second: bytes) -> float:
     return sum(scores) / len(scores)
 
 
+def _arm_short(
+    titles: dict[int, dict],
+    tracks: dict[int, "Track"],
+    skip: dict[int, str],
+    labels: dict | None,
+) -> dict[int, str]:
+    """Skip the titles too short to transcode by TheDiscDB's labels.
+
+    On a disc TheDiscDB knows, a title under seven minutes that it leaves
+    unlabelled or labels `Other` is a menu, a logo or a stinger
+    (`arm_too_short`). Titles already in `skip` keep their own reason.
+    """
+    return {
+        number: _ArmSkip("is short, and TheDiscDB labels it as nothing to keep")
+        for number, title in titles.items()
+        if number not in skip
+        and arm_too_short(labels, title["source"], int(tracks[number].length))
+    }
+
+
 def _arm_duplicates(
-    titles: dict[int, dict], *, series: bool
+    titles: dict[int, dict],
+    *,
+    series: bool,
+    labels: dict | None = None,
+    still: _arm_abc.Callable[[tuple], bool] | None = None,
 ) -> tuple[dict[int, str], list[dict]]:
-    # A whole is a title that two or more others, each inside it and none
-    # overlapping another, play between them. A series keeps the parts, since
-    # each episode is an item of its own in the library. Otherwise the whole is
-    # kept when its parts follow one another with a chapter at each join: the
-    # encode has a keyframe at every chapter, so the parts can be cut from it
-    # without re-encoding. Parts that interleave, as with featurettes cut into
-    # a film, are kept apart.
+    """Find wholes and their parts, and skip one side of each.
+
+    A whole is a title that two or more others, its parts, play between
+    them, each part inside it and none overlapping another. Where TheDiscDB
+    labels the disc, its labels say which side to keep (`arm_keep_parts`).
+    Otherwise a series keeps the parts, since each episode is an item of its
+    own in the library, and a movie disc keeps the whole when its parts
+    follow one another with a chapter at each join: the encode has a keyframe
+    at every chapter, so the parts can be cut from it without re-encoding.
+    Parts that interleave, as with featurettes cut into a film, are kept
+    apart.
+
+    With `still` (`_arm_stills`), what the parts leave of a whole counts as
+    played when every piece of it is a still picture. A featurette play-all
+    can open on a few seconds of black that no part plays, and without this
+    falls short of the 99% a whole must be played to be one.
+
+    Returns the titles skipped, each with its reason, and each whole found,
+    with its parts and which side was kept.
+    """
     units = {number: _arm_units(title["segments"]) for number, title in titles.items()}
     titles = {number: title for number, title in titles.items() if units[number]}
 
@@ -414,11 +508,20 @@ def _arm_duplicates(
         parts = _arm_parts(titles, units, whole)
         if len(parts) < _ARM_MIN_PARTS:
             continue
-        played = _arm_covered(
-            titles[whole]["segments"], [titles[part]["segments"] for part in parts]
-        )
-        if played >= _ARM_COVERED * units[whole]:
-            wholes.append(_arm_whole(titles, whole, parts, series=series))
+        others = [titles[part]["segments"] for part in parts]
+        played = _arm_covered(titles[whole]["segments"], others)
+        if played >= _ARM_COVERED * units[whole] or (
+            still is not None
+            and played >= _ARM_PART_INSIDE * units[whole]
+            and all(
+                still(piece) for piece in _arm_own(titles[whole]["segments"], others)
+            )
+        ):
+            wholes.append(
+                _arm_whole(
+                    titles, whole, parts, series=series, labels=labels, still=still
+                )
+            )
 
     skip = _arm_whole_skips(titles, units, wholes)
     _arm_unskip(titles, units, skip)
@@ -464,11 +567,23 @@ def _arm_parts(
     return parts
 
 
-def _arm_whole(
-    titles: dict[int, dict], whole: int, parts: list[int], *, series: bool
+def _arm_whole(  # noqa: PLR0913 - the decision's inputs, keyword-only
+    titles: dict[int, dict],
+    whole: int,
+    parts: list[int],
+    *,
+    series: bool,
+    labels: dict | None = None,
+    still: _arm_abc.Callable[[tuple], bool] | None = None,
 ) -> dict:
-    # Where each part starts in `whole`, whether they interleave, and whether
-    # the whole is the one to keep.
+    """Describe a whole: where each part starts, and which side to keep.
+
+    Returns the whole's number, its parts each with the second of the whole
+    it starts at, whether the parts interleave, and `keep_whole`, decided by
+    TheDiscDB's labels where they say and otherwise by `_arm_keep_whole`.
+    `still` is passed to `_arm_joined`.
+    """
+
     def place(part: int) -> tuple:
         # By what only this part plays: featurettes sharing an intro, or
         # episodes a recap, would otherwise all start where it does and
@@ -483,8 +598,7 @@ def _arm_whole(
         for earlier, later in _arm_itertools.pairwise(spans)
     )
     joined = all(
-        any(abs(chapter - start) <= _ARM_JOIN for chapter in titles[whole]["chapters"])
-        for (start, _), _ in spans[1:]
+        _arm_joined(titles[whole], start, still) for (start, _), _ in spans[1:]
     )
     return {
         "title": whole,
@@ -492,8 +606,86 @@ def _arm_whole(
             {"title": part, "start": round(start, 3)} for (start, _), part in spans
         ],
         "interleaved": interleaved,
-        "keep_whole": not (series or interleaved or not joined),
+        "keep_whole": _arm_keep_whole(
+            arm_keep_parts(
+                labels,
+                titles[whole],
+                [titles[part] for part in parts],
+            ),
+            series=series,
+            interleaved=interleaved,
+            joined=joined,
+        ),
     }
+
+
+def _arm_joined(
+    whole: dict, start: float, still: _arm_abc.Callable[[tuple], bool] | None
+) -> bool:
+    """Return whether a part starting at `start` begins at a chapter of `whole`.
+
+    It does when a chapter is within a second of `start`, or, with `still`,
+    when everything the whole plays from an earlier chapter up to `start` is
+    a still picture: a featurette's black lead-in that the play-all has and
+    the part doesn't, so the part is found starting after its chapter.
+    """
+    for chapter in whole["chapters"]:
+        if abs(chapter - start) <= _ARM_JOIN:
+            return True
+        if still is not None and chapter < start:
+            gap = _arm_between(whole["segments"], chapter, start)
+            if gap and all(still(piece) for piece in gap):
+                return True
+    return False
+
+
+def _arm_between(segments: list[tuple], begin: float, end: float) -> list[tuple]:
+    """Return what a title plays between two points of its playback.
+
+    `segments` is the title's, each (source, start, end, seconds): a stretch
+    of a clip or title set, in its own units, and how long it plays. `begin`
+    and `end` are seconds from the title's start. Returns the stretches
+    played between them, in the same form, each segment cut to the part that
+    falls inside, so that `_arm_still` can be asked about each.
+    """
+    pieces, elapsed = [], 0.0
+    for source, start, stop, seconds in segments:
+        rate = (stop - start) / seconds if seconds else 0.0
+        low, high = max(begin, elapsed), min(end, elapsed + seconds)
+        if high > low:
+            pieces.append(
+                (
+                    source,
+                    start + round((low - elapsed) * rate),
+                    start + round((high - elapsed) * rate),
+                    high - low,
+                )
+            )
+        elapsed += seconds
+    return pieces
+
+
+def _arm_keep_whole(
+    labelled: bool | None,  # noqa: FBT001 - arm_keep_parts' three answers
+    *,
+    series: bool,
+    interleaved: bool,
+    joined: bool,
+) -> bool:
+    """Return whether to keep a whole rather than its parts.
+
+    `labelled` is `arm_keep_parts`' answer: True to keep the parts, False the
+    whole, None where the labels don't say. Parts that interleave are always
+    kept, whatever is labelled, as a whole of them can't be cut back into
+    them. Otherwise the labels decide where they say, and failing them a
+    series keeps its parts and a movie disc the whole when its parts are
+    `joined` at chapters.
+    """
+    if interleaved:
+        return False
+    if labelled is not None:
+        return not labelled
+    return not (series or not joined)
 
 
 def _arm_whole_skips(

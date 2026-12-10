@@ -411,7 +411,7 @@ restart and the pod's start time later than that run or unchanged by it.
 Disc inserted → udev event → ARM ripper
   Blu-ray: MakeMKV backup → /root/video/raw/<Title>/BDMV/              (the whole disc, decrypted)
   DVD:     MakeMKV backup → /root/video/raw/<Title>/<Title>.iso        (the whole disc, decrypted)
-           MakeMKV mkv    → /root/video/raw/<Title>/titles/*_tNN.mkv  (from the ISO, one file per title of 7 min or more)
+           MakeMKV mkv    → /root/video/raw/<Title>/titles/*_tNN.mkv  (from the ISO, one file per title of a minute or more)
   either:  raw copy       → ARM's database, reelbarrow_raw_copy      (the folder, its check, its titles' transcodes)
   then:    HandBrake      → /root/video/completed/<movies|tv|unidentified>/<Title (Year)>/
   always:  exporter       → /root/video/manifests/manifest-arm-<job_id>-<stage>.json  (the sidecar, every 30 s)
@@ -438,7 +438,7 @@ OMDb's free key allows 1,000 calls a day, shared by everything using ARM's key. 
 
 ### Stage 1: Rip (MakeMKV)
 
-Every video disc is backed up whole and decrypted, so its menus, DVD games, bonus material and structure can always be gone back to and processed again. For a Blu-ray MakeMKV writes the full `BDMV/` structure — every clip and playlist and the BD-J menus — with the AACS data moved aside into `MAKEMKV/`. For a DVD it writes an ISO image, named after its folder. That backup is the only read of the drive. MakeMKV then extracts each title of `MINLENGTH` (seven minutes) or more from the image into `titles/` as a lossless MKV, and HandBrake works from those. Upstream ARM backs up the whole disc only for a Blu-ray, whatever `RIPMETHOD` says, so the DVD backup is one of the source edits. DVD raw folders from before it hold only the long titles' MKVs, at the top level.
+Every video disc is backed up whole and decrypted, so its menus, DVD games, bonus material and structure can always be gone back to and processed again. For a Blu-ray MakeMKV writes the full `BDMV/` structure — every clip and playlist and the BD-J menus — with the AACS data moved aside into `MAKEMKV/`. For a DVD it writes an ISO image, named after its folder. That backup is the only read of the drive. MakeMKV then extracts each title of `MINLENGTH` (a minute) or more from the image into `titles/` as a lossless MKV, and HandBrake works from those. Upstream ARM backs up the whole disc only for a Blu-ray, whatever `RIPMETHOD` says, so the DVD backup is one of the source edits. DVD raw folders from before it hold only the long titles' MKVs, at the top level.
 
 The raw folder is named from the job's title when the rip starts, with the job's `stage` timestamp appended if that name is taken. A title corrected afterwards renames the completed folder and not the raw one, and ARM's own columns never record the raw path. So the patches record each job's **raw copy** in ARM's database, in a table of their own, `reelbarrow_raw_copy`: one JSON document a job, keyed by `job_id`, created as the folder is and updated as the job goes. The table declares no foreign key, because ARM's migrations rebuild `job` and leave a table they don't name alone, and it is written through ARM's own session, since a second connection would wait on ARM's uncommitted writes in the same thread. reelbarrow's exporter reads it and carries it out in the job's manifest, and the document is already in the manifest's shape: its `raw` and `titles`, as reelbarrow's design (*The raw copy's record*) and its schema define them, in ARM's container's paths. The exporter translates the paths, drops each title's `handbrake_title`, the record's own key, and checks the rest against reelbarrow's model, so a field the patches add leaves `schema` at 1, and removing one or changing what it means raises it. A missing field reads as not recorded. The document holds:
 
@@ -467,7 +467,9 @@ The same check applies by hand to a backup older than the record.
 
 ### Stage 2: Transcode (HandBrake)
 
-HandBrake transcodes from the raw copy every title longer than `MINLENGTH` (420 seconds / 7 minutes) into standalone MKV files in `COMPLETED_PATH` (`/root/video/completed/<type>/<Title (Year)>/`).
+HandBrake transcodes from the raw copy every title longer than `MINLENGTH` (60 seconds) into standalone MKV files in `COMPLETED_PATH` (`/root/video/completed/<type>/<Title (Year)>/`), less those that repeat others, below.
+
+**Which short titles.** Most of a disc's extras are short: of the 13,418 extras TheDiscDB labels as titles across its 7,070 discs, 58% run under seven minutes, and most trailers, deleted scenes and music videos do. A minute keeps 89% of them, where every title under 30 seconds is almost always a menu or a logo. Where TheDiscDB knows the disc, by its content hash, a title under seven minutes is transcoded only if it labels it as something other than `Other` (its menus, logos and region notices), so a known disc gains its short extras and none of its stingers. A disc it doesn't know has every title of a minute or more transcoded, stingers and all: the encoding time is accepted for the extras it keeps (Will, 2026-12-08). TheDiscDB unreachable is a disc it doesn't know.
 
 Every transcode uses the custom preset `vulcanus-handbrake-preset`: SVT-AV1
 10-bit at preset 4 with HandBrake's own AV1 tuning, CRF 24 for DVDs and 26 for
@@ -498,11 +500,21 @@ Titles that each play at least 99% of the other's clips are **one title**, and o
 
 - **Copies**, playing their clips in the same order, keep the lowest-numbered.
 - **Shuffles**, playing them in different orders, are playlist obfuscation: a disc offers an episode or a film as dozens or hundreds of playlists, only one of them in order, and the player's BD-J program picks it. The PBS releases of *Downton Abbey* from season 5 on cut one episode a disc this way, and Lionsgate does it to films. MakeMKV runs the BD-J program to guess, and on job 100's disc made none. On a Blu-ray the one kept is the one whose joins match best, from 1 − SSIM between the frames either side of each join, summed. In order, a join continues a shot; out of order, nearly every join is a jump. It picked the playlists published for *Downton Abbey* S6 D1 (job 100) from 150 and 148 shuffles. It is a guess, and the one a disc cut only at scene changes would defeat, as was reported on *Moonlight*. So the notification names the title kept, its score and the runner-up's, and a wrong pick is transcoded by hand from the raw copy. A DVD's shuffles are all transcoded, as reading its frames would mean reading cells out of the ISO.
-- **A shuffle with a still picture cut in** is one title too. A Blu-ray title that plays at least 95% of another and, beyond it, only pieces whose frames at their start, quarters and end all match, is grouped with it. Job 100's disc cut its 60 s anti-ripping card, "Copy detected (or a rip tool is running…)", into one decoy, which no other title plays. The 95% bounds the frames read to near-matches, so a disc without shuffles reads none.
+- **A shuffle with a still picture cut in** is one title too. A Blu-ray title that plays at least 95% of another and, beyond it, only pieces whose frames at their start, quarters and end all match, is grouped with it. Job 100's disc cut its 60 s anti-ripping card, "Copy detected (or a rip tool is running…)", into one decoy, which no other title plays. The 95% bounds the frames read to near-matches, so a disc without shuffles reads none. Black, silent padding counts as a still picture too. Some discs offer one featurette several times over, once on its own, once after a few seconds of black and once followed by a black end card, and these copies are treated as one title.
+
+When TheDiscDB labels exactly one title in a group, that title is kept and no frames are compared. Of a featurette's padded copies, the labelled one is the copy a play-all's parts need to be for their labels to decide it, below.
 
 The rest of the comparison sees only the title kept, so a play-all of a shuffled episode is still found.
 
-A **whole** is a title played by two or more others, its **parts**, each inside it and none overlapping another. Which of the two is kept:
+A **whole** is a title made up of two or more other titles, its **parts**, played one after another. Each part lies inside the whole, and no two parts overlap. Black, silent padding in the whole counts as covered by the parts, as in the groups above. That includes a few seconds of black at the start that no part plays, and black just before a part's chapter. A featurette play-all often has both, and without this it would fall short of the 99% a whole has to be covered.
+
+Either the whole or its parts are transcoded, not both. A play-all of featurettes and a documentary in parts are built the same way, so the disc's structure can't tell them apart, but TheDiscDB's labels can. On a disc TheDiscDB knows, the choice is made as follows:
+
+- **Keep the parts** when TheDiscDB labels every part, and the whole either has no label or is called only "Play All". A featurette play-all usually looks like this: each featurette has its own name, and the whole is just "Play All".
+- **Keep the whole** when TheDiscDB names the whole but none of its parts, or when it labels the whole or any part as the film (`MainMovie`). A film can be split into the feature and its end credits, two titles that TheDiscDB labels together as the film. *Spider-Verse* is one example.
+- **Parts that interleave are always kept apart**, whatever the labels say; see below.
+
+If TheDiscDB doesn't know the disc, or its labels fit none of these cases, the disc's structure decides:
 
 - **A series keeps the parts**: each episode is an item of its own in the library, and the play-all is skipped.
 - **A movie disc keeps the whole** when its parts follow one another with a chapter at each join, and skips the parts. A documentary in parts stays one uninterrupted file, and its encode has a keyframe at each chapter, so a part can be cut from it later without re-encoding.

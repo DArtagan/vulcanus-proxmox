@@ -35,6 +35,13 @@ APPENDS = [
         None,
     ),
     (
+        # Before the duplicate-titles code, which calls it.
+        "title-labels-code",
+        f"{RIPPER}/handbrake.py",
+        "/usr/local/bin/arm-title-labels.py",
+        None,
+    ),
+    (
         "duplicate-titles-code",
         f"{RIPPER}/handbrake.py",
         "/usr/local/bin/arm-duplicate-titles.py",
@@ -369,6 +376,46 @@ EDITS = [
             'Skipping...")\n'
             '        elif track.length < int(cfg.arm_config["MINLENGTH"]):\n'
             "            # too short\n"
+        ),
+    ),
+    (
+        # A title corrected by hand is filed under its new name, and ARM
+        # builds that folder without the check that gave the first its
+        # `_<stage>` suffix, so two jobs corrected to one name shared a folder
+        # and the second's moves were all refused. In arm_ripper.py's
+        # rip_visual_media.
+        "completed-folder-unique",
+        f"{RIPPER}/arm_ripper.py",
+        (
+            "        job_title = utils.fix_job_title(job)\n"
+            "        final_directory = os.path.join(job.config.COMPLETED_PATH, "
+            "type_sub_folder, job_title)\n"
+            "        # Update the job.path with the final directory\n"
+        ),
+        (
+            "        job_title = utils.fix_job_title(job)\n"
+            "        # _arm_source_patch completed-folder-unique\n"
+            "        final_directory = utils.check_for_dupe_folder(\n"
+            "            have_dupes,\n"
+            "            os.path.join(job.config.COMPLETED_PATH, type_sub_folder, "
+            "job_title),\n"
+            "            job,\n"
+            "        )\n"
+            "        # Update the job.path with the final directory\n"
+        ),
+    ),
+    (
+        # A move onto a file already there is logged and passed over, and the
+        # job succeeds with its transcode left behind in transcode/. Failing
+        # it is what a data-integrity rule asks: loud, not silent.
+        "move-refused-fails",
+        f"{RIPPER}/utils.py",
+        '        logging.info(f"File: {new_file} already exists.  Not moving.")\n',
+        (
+            "        # _arm_source_patch move-refused-fails\n"
+            "        raise RipperException(\n"
+            '            f"{new_file} already exists, so {old_file} is not moved"\n'
+            "        )\n"
         ),
     ),
 ]
