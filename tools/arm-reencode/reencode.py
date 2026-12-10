@@ -731,8 +731,20 @@ def encode(arm: SimpleNamespace, job: object, state: dict) -> dict[int, str]:
         message = "no transcode is recorded"
         raise RuntimeError(message)
     job.status = "success"
+    release_drive(job)
     arm.db.session.commit()
     return new
+
+
+def release_drive(job: object) -> None:
+    """Release the drive from the job, as ARM's own ending does.
+
+    A job whose process died never released its drive, and while a drive holds
+    a job ARM refuses every disc put in it (duplicate_run_check).
+    """
+    drive = getattr(job, "drive", None)
+    if drive is not None:
+        drive.release_current_job()
 
 
 def undo(arm: SimpleNamespace, job: object, state: dict) -> None:

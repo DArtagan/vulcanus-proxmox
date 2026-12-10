@@ -513,6 +513,18 @@ class Discs(unittest.TestCase):
         self.assertFalse(reencode.FAILED_TRANSCODE & reencode.JOBS)
 
 
+class ReleaseDrive(unittest.TestCase):
+    """A finished job lets go of its drive, so ARM takes the next disc."""
+
+    def test_the_drive_holding_the_job_is_released(self) -> None:
+        drive = mock.Mock()
+        reencode.release_drive(mock.Mock(drive=drive))
+        drive.release_current_job.assert_called_once_with()
+
+    def test_a_job_on_no_drive_is_left_alone(self) -> None:
+        reencode.release_drive(mock.Mock(drive=None))
+
+
 class Blockers(unittest.TestCase):
     """Which jobs a run refuses, with ARM and the pod stood in for."""
 

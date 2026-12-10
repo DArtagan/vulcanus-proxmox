@@ -4039,3 +4039,32 @@ to the sweep, through the sweep, or through job 113's `lp=2` run. As controls,
 the container rule without its ARM exclusion and the node rule without its
 encode suppression are each true 101.8 hours in the 30 days and 4.4 hours of
 the sweep, on ARM's containers and the encodes' nodes, so both can fire.
+
+### 2026-12-10 — jobs 114 and its unnumbered predecessor: refused before reading the disc
+
+The deploy of 2026-12-10 03:01 UTC (`lp=6`, 2160p at `lp=2`, `cpu-contention`)
+was live and whole: the three rules loaded with no error and
+`NodeSystemSaturation` gone, ARM at 18Gi with 22 patches applied. *Cowboy
+Bebop* D4, job 112's unreadable disc, was put in again. Two attempts failed
+before MakeMKV read a sector; no medium error and no `ata4` line either time.
+
+**03:07, a disc insert, through `arm-disc-wrapper.sh`.** ARM's
+`duplicate_run_check` refused it: `Drive /dev/sr0 has an active Job (113):
+success`. Job 113's process died in the OOM of 2026-12-06 and never released
+the drive; marking it `fail` by hand and finishing it through the re-encode
+tool left `system_drives.job_id_current` at 113. The refused job's own
+`eject()` released it (the drive now shows current none, previous 114). The
+tool now releases the drive when it finishes a job, as `Job.eject` does.
+
+**03:10, job 114, a manual start from the UI.** `arm.log` has no
+`arm-disc-wrapper` line, and `Starting ARM for unknown disc type`, which is
+`docker_arm_wrapper.sh` run without udev's properties: the UI's
+`drive_manual` route runs it as a child of `runui.py`, whose environment has
+no `HOME` (read from `/proc` of the running UI). `update_key.sh` wrote the key
+to `/root/.MakeMKV/settings.conf`, but `makemkvcon` looked under the missing
+`HOME` and refused: `MSG:5021 This application version is too old`. In the
+pod, `makemkvcon info disc:9999` with `HOME` unset refuses the same way, and
+with `HOME=/root` runs and offers 2.1.0. D15 again, through the one way to
+start a job the wrapper's export does not cover; `armui.sh` now exports
+`HOME=/root` too. **To verify after the deploy:** a manual start from the UI
+logs no `MSG:5021`, and its `makemkvcon` runs registered.
