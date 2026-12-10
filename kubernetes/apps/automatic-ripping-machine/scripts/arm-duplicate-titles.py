@@ -549,10 +549,10 @@ def _arm_duplicates(
             wholes.append(found | {"named": bool(named)})
 
     skip = _arm_whole_skips(titles, units, wholes)
-    _arm_unskip(titles, units, skip)
     for whole in wholes:
         if whole["named"] and whole["title"] in skip:
             skip.update(_arm_versions(titles, units, whole, skip))
+    _arm_unskip(titles, units, skip)
     for whole in wholes:
         del whole["keep_whole"], whole["named"]
         if whole["title"] in skip:
@@ -744,25 +744,22 @@ def _arm_versions(
     whole: dict,
     skip: dict[int, str],
 ) -> dict[int, str]:
-    """Return the other versions of a whole's named parts, to skip.
+    """Return the titles that one of a whole's parts plays, to skip.
 
-    A disc can offer each featurette of a play-all again with its title card
-    or an end card. A version is a title inside the whole, not one of its
-    parts, that one part plays at least 95% of, the share a part plays of a
-    whole's; it is skipped as played by that part. What a version plays that
-    the part doesn't, a few seconds of card, is not transcoded: this runs
-    after `_arm_unskip`, whose 99% would put every such version back, the
-    featurette transcoded twice.
+    A disc can offer each featurette of a play-all in more than one version:
+    alone, after its title card, before an end card. Where the parts are
+    kept, a version none of them is would be transcoded too, the featurette
+    twice. Skipped is a title, not yet skipped and not a part, that a part
+    plays at least 99% of, the share any skip leaves; `_arm_unskip` then
+    holds it to that as it holds every other.
     """
     parts = [part["title"] for part in whole["parts"]]
     versions = {}
     for other in titles:
-        if other in skip or other in parts or other == whole["title"]:
-            continue
-        if _arm_inside(titles, units, other, whole["title"]) < _ARM_PART_INSIDE:
+        if other in skip or other in parts:
             continue
         for part in parts:
-            if _arm_inside(titles, units, other, part) >= _ARM_PART_INSIDE:
+            if _arm_inside(titles, units, other, part) >= _ARM_COVERED:
                 versions[other] = _ArmSkip(f"is played by title {part}", part)
                 break
     return versions
