@@ -20,7 +20,8 @@ Slug `arm-title-selection`. Branch `arm-title-selection`, worktree
 | A play-all's parts looked for among the titles TheDiscDB labels | built on the branch, tested against job 79's playlists; not deployed |
 | A re-encode fills in a record's missing content hash | built on the branch, tested; not deployed |
 | A disc TheDiscDB names looked up in OMDb, for its year range and poster | built on the branch, tested; not deployed |
-| Clips TheDiscDB labels that no playlist plays alone | measured: none on our discs; nothing to build |
+| Clips TheDiscDB labels that no playlist plays alone | measured: none on our discs |
+| A playlist playing one clip takes the clip's label | built on the branch, tested against job 79's playlists and TheDiscDB's reply; not deployed |
 
 Deploy only while ARM is idle: a changed script renames the init-scripts
 ConfigMap and Flux rolls ARM (*Stage 2* in the docs).
@@ -134,7 +135,17 @@ by clip: a playlist plays 301 alone, 10 only inside a longer one, none in
 no playlist. The 10 are Downton Abbey Season 4 and Christmas-special
 featurettes (116 min), each in a two-clip playlist of its own: the clip and
 a few seconds' studio card, so the playlist is the featurette. Nothing is
-lost, and ARM needs no change for clips. The data is reelbarrow's
+lost for want of a playlist.
+
+That measured whether each clip has a playlist, not whether ARM finds the
+label: ARM looked labels up by playlist alone. Job 79's re-encode,
+2026-12-10, skipped four featurettes TheDiscDB labels by clip as short and
+unlabelled: *The Royal Visit*, *True to the Twenties*, *Welcome to Downton
+Abbey* and *The Brilliance of Julian Fellowes*, 2–3 minutes each, each the
+only clip of its own playlist. A playlist playing one whole clip now takes
+the clip's label, as reelbarrow's naming does, when TheDiscDB's length for
+the clip is within a second of it. Job 79's playlists then keep all four;
+they are in its raw backup, for a re-encode of the job. The data is reelbarrow's
 `captures/manifest-loop/clips/`.
 
 ## Doing it

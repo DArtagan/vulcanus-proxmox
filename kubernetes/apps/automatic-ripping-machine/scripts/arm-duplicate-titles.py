@@ -317,7 +317,7 @@ def _arm_labelled(
         number
         for number in group
         if labels
-        and (label := arm_label(labels, titles[number]["source"])) is not None
+        and (label := arm_label(labels, titles[number])) is not None
         and label[1] not in _ARM_UNWANTED
     ]
     return found[0] if len(found) == 1 else None
@@ -500,7 +500,7 @@ def _arm_short(
         number: _ArmSkip("is short, and TheDiscDB labels it as nothing to keep")
         for number, title in titles.items()
         if number not in skip
-        and arm_too_short(labels, title["source"], int(tracks[number].length))
+        and arm_too_short(labels, title, int(tracks[number].length))
     }
 
 
@@ -591,7 +591,7 @@ def _arm_named_parts(
     labelled = [
         number
         for number, title in titles.items()
-        if (label := arm_label(labels, title["source"])) is not None
+        if (label := arm_label(labels, title)) is not None
         and label[1] not in _ARM_UNWANTED
     ]
     parts = _arm_parts(titles, units, whole, labelled)

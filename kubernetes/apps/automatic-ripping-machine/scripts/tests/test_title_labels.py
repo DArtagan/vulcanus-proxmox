@@ -26,9 +26,13 @@ HASH = "6586016A6669180E10B1667F1F636F18"
 
 
 def reply(
-    *titles: tuple[str, str | None, str | None], content_hash: str = HASH
+    *titles: tuple[str, str | None, str | None, str],
+    content_hash: str = HASH,
 ) -> dict:
-    """TheDiscDB's reply for one release record of the disc."""
+    """TheDiscDB's reply for one release record of the disc.
+
+    Each title is (source, name, type, duration as `H:MM:SS`).
+    """
     return {
         "data": {
             "mediaItems": {
@@ -42,10 +46,11 @@ def reply(
                                         "titles": [
                                             {
                                                 "sourceFile": source,
+                                                "duration": duration,
                                                 "item": name
                                                 and {"title": name, "type": kind},
                                             }
-                                            for source, name, kind in titles
+                                            for source, name, kind, duration in titles
                                         ],
                                     }
                                 ]
@@ -94,10 +99,12 @@ class Asking(unittest.TestCase):
 
     def test_its_labels_by_source(self) -> None:
         self.answer = reply(
-            ("01227.MPLS", "Upstairs Cast", "Featurette"),
-            ("00800.mpls", None, None),
+            ("01227.MPLS", "Upstairs Cast", "Featurette", "0:07:26"),
+            ("00800.mpls", None, None, "2:01:43"),
         )
-        self.assertEqual(self.labels(), {"01227.mpls": ("Upstairs Cast", "Featurette")})
+        self.assertEqual(
+            self.labels(), {"01227.mpls": ("Upstairs Cast", "Featurette", 446)}
+        )
         self.assertEqual(self.asked[0]["variables"], {"hash": HASH})
         self.assertEqual(self.asked[0]["headers"], {"Content-Type": "application/json"})
 
@@ -137,15 +144,16 @@ class Asking(unittest.TestCase):
             self.labels()
 
     def test_records_that_disagree_label_nothing(self) -> None:
-        one = reply(("01226.mpls", "Play All", "Extra"))
-        other = reply(("01226.mpls", "Cast", "Featurette"))
+        one = reply(("01226.mpls", "Play All", "Extra", "0:16:54"))
+        other = reply(("01226.mpls", "Cast", "Featurette", "0:16:54"))
         one["data"]["mediaItems"]["nodes"] += other["data"]["mediaItems"]["nodes"]
         self.answer = one
         self.assertEqual(self.labels(), {})
 
 
 def labelled(**by_playlist: tuple[str, str]) -> dict:
-    return {f"{k}.mpls": v for k, v in by_playlist.items()}
+    """Labels by playlist number, as `arm_title_labels` returns them."""
+    return {f"{k}.mpls": (*v, None) for k, v in by_playlist.items()}
 
 
 class Wholes(unittest.TestCase):
@@ -241,7 +249,8 @@ class Short(unittest.TestCase):
         self.ns = load(self)
 
     def short(self, labels: dict | None, playlist: str, length: int) -> bool:
-        return self.ns["arm_too_short"](labels, {"playlist": playlist}, length)
+        made = title(("00099", 0, length), playlist=playlist)
+        return self.ns["arm_too_short"](labels, made, length)
 
     def test_a_disc_it_doesnt_know_keeps_every_title_over_a_minute(self) -> None:
         self.assertFalse(self.short(None, "00010.mpls", 61))
@@ -261,9 +270,63 @@ class Short(unittest.TestCase):
         self.assertTrue(self.short(labels, "00010.mpls", 90))
 
     def test_a_dvds_title_by_its_number(self) -> None:
-        labels = {"02": ("Cary Elwes Video Diary", "Extra")}
-        self.assertFalse(self.ns["arm_too_short"](labels, {"disc_title": 2}, 235))
-        self.assertTrue(self.ns["arm_too_short"](labels, {"disc_title": 3}, 151))
+        labels = {"02": ("Cary Elwes Video Diary", "Extra", 235)}
+
+        def dvd(number: int) -> dict:
+            return {"segments": [], "source": {"disc_title": number}}
+
+        self.assertFalse(self.ns["arm_too_short"](labels, dvd(2), 235))
+        self.assertTrue(self.ns["arm_too_short"](labels, dvd(3), 151))
+
+
+class ByClip(unittest.TestCase):
+    """A playlist playing one clip takes the label TheDiscDB gives the clip.
+
+    Job 79's disc labels four short featurettes by clip, each played alone by
+    a playlist of its own: The Royal Visit is 00352.m2ts, 0:03:15, played by
+    01229.mpls for 195.9 s.
+    """
+
+    ROYAL_VISIT = MappingProxyType(
+        {"00352.m2ts": ("The Royal Visit", "Featurette", 195)}
+    )
+
+    def setUp(self) -> None:
+        self.ns = load(self)
+
+    def label(self, *segments: tuple, labels: dict | None = None) -> object:
+        made = title(*segments, playlist="01229.mpls")
+        return self.ns["arm_label"](dict(labels or self.ROYAL_VISIT), made)
+
+    def test_a_playlist_of_one_labelled_clip_takes_its_label(self) -> None:
+        self.assertEqual(
+            self.label(("00352", 0, 195.9)), ("The Royal Visit", "Featurette", 195)
+        )
+
+    def test_so_the_short_featurette_is_transcoded(self) -> None:
+        made = title(("00352", 0, 195.9), playlist="01229.mpls")
+        self.assertFalse(self.ns["arm_too_short"](dict(self.ROYAL_VISIT), made, 195))
+
+    def test_the_playlists_own_label_comes_first(self) -> None:
+        labels = {**self.ROYAL_VISIT, "01229.mpls": ("Royal Visit", "Extra", 195)}
+        self.assertEqual(
+            self.label(("00352", 0, 195.9), labels=labels),
+            ("Royal Visit", "Extra", 195),
+        )
+
+    def test_a_playlist_of_part_of_the_clip_does_not(self) -> None:
+        self.assertIsNone(self.label(("00352", 0, 60)))
+
+    def test_a_playlist_of_the_clip_and_another_does_not(self) -> None:
+        self.assertIsNone(self.label(("00352", 0, 195.9), ("00351", 0, 4.5)))
+
+    def test_a_clip_label_without_a_length_is_not_taken(self) -> None:
+        labels = {"00352.m2ts": ("The Royal Visit", "Featurette", None)}
+        self.assertIsNone(self.label(("00352", 0, 195.9), labels=labels))
+
+    def test_the_length_is_read_from_thediscdbs_reply(self) -> None:
+        self.assertEqual(self.ns["_arm_seconds"]("0:03:15"), 195)
+        self.assertIsNone(self.ns["_arm_seconds"](None))
 
 
 class FeaturettePlayAll(unittest.TestCase):
