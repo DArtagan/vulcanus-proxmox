@@ -158,6 +158,20 @@ def arm_label(
     return None
 
 
+def arm_names_parts(labels: dict[str, tuple[str, str]] | None, whole: dict) -> bool:
+    """Return whether TheDiscDB leaves a whole's naming to its parts.
+
+    It does when it knows the disc and the whole is unlabelled or labelled
+    only "Play All": the shape of a featurette play-all, whose parts are
+    then looked for among the titles it labels. A whole it names, or labels
+    as the film, is not.
+    """
+    if labels is None:
+        return False
+    own = arm_label(labels, whole["source"])
+    return own is None or (own[1] != _ARM_FEATURE and _ARM_PLAY_ALL in own[0].lower())
+
+
 def arm_keep_parts(
     labels: dict[str, tuple[str, str]] | None,
     whole: dict,

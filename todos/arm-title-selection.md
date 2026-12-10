@@ -17,7 +17,9 @@ Slug `arm-title-selection`. Branch `arm-title-selection`, worktree
 | A whole or its parts, by TheDiscDB's labels | built on the branch, tested; not deployed |
 | MINLENGTH a minute, short titles by TheDiscDB's labels | built on the branch, tested; not deployed |
 | Two jobs given one completed folder | built on the branch, tested; not deployed |
-| Black, silent padding as no content, in a whole and in a group | built on the branch, tested against job 79's playlists; not deployed |
+| A play-all's parts looked for among the titles TheDiscDB labels | built on the branch, tested against job 79's playlists; not deployed |
+| A re-encode fills in a record's missing content hash | built on the branch, tested; not deployed |
+| A disc TheDiscDB names looked up in OMDb, for its year range and poster | built on the branch, tested; not deployed |
 | Clips TheDiscDB labels that no playlist plays alone | measured: none on our discs; nothing to build |
 
 Deploy only while ARM is idle: a changed script renames the init-scripts
@@ -86,19 +88,40 @@ there.
 Its featurette play-all, `01226.mpls`, is `00347` (3.2 s), `00349`
 (*Upstairs*), `00348` (2.7 s), `00350` (*Downstairs*), `00351` (4.5 s).
 TheDiscDB labels `01227` (`00349` + `00351`) and `01228` (`00350` +
-`00351`); `01223`, `01224`, `01235` and `01236` are the same featurettes
-padded other ways. `00347`, `00348` and `00351` are black and silent
-throughout (ffmpeg's `blackdetect` and `volumedetect` on the raw backup,
-2026-12-09: every frame black, −91 dB). The first rule built missed it two
-ways: the group kept its first, unlabelled member (`01223`), so the whole's
-parts weren't the labelled titles; and the whole, its opening black played
-by no part, came to 98.98% played, under 99%, so it wasn't a whole at all.
-ARM transcoded all eight titles in October. Will, 2026-12-09, on the
-padding: black clips are no loss, and *"you can improve on the ARM rule fix
-that way"*. So a group keeps the one TheDiscDB labels, and a whole's still
-pieces, before a part's chapter or played by no part, count as played. Job
-79 now keeps `01227` and `01228` where TheDiscDB knows the disc, and the
-play-all whole where it doesn't.
+`00351`); `01223` and `01224` are the featurettes alone, `01235` is
+`00347` + `00349`, and `01236` is `00348` + `00350` + `00351`. No playlist
+plays a featurette with both its title card and the copyright card.
+
+**The short clips are title cards, not padding.** `00347` reads "Upstairs
+Cast", `00348` "Downstairs Cast", `00351` "© 2019 Universal Studios. All
+Rights Reserved.": dim text fading in and out of black over silence
+(frames brightened, 2026-12-10, in `captures/job-79-padding/`). ffmpeg's
+`blackdetect` counted every frame black, which is how they were first
+taken for padding, and what a fix for padding was built on: a whole's and a
+group's still pieces counted as played. Decoded in one pass, every frame
+measured, their middle frames differ from their first by 0.15–0.25 in
+1 − SSIM, against the 0.01 a still picture is, so that fix could never
+apply to them; it is taken out.
+
+**Why job 79 kept its play-all, 2026-12-10.** `reencode.py 79 --run`
+kept `01226` again, and transcoded a 330 s title too; stopped three
+minutes in and restored. Two causes, each enough alone:
+
+- Job 79's record has no content hash, ripped before ARM recorded one, so
+  TheDiscDB was never asked. Nor do the 13 Downton discs queued for
+  re-encode. Computed from the backup it is `6586016A…`, reelbarrow's.
+- With labels, the parts were found by length, the longest versions
+  inside the whole: `01227` and `01236`. TheDiscDB doesn't label `01236`,
+  so the labels said nothing and ARM's movie rule kept the whole.
+
+Will, 2026-12-10, asked why TheDiscDB's labels couldn't decide the parts:
+they can, by looking for the parts among the titles it labels first. That
+is built: `01227` and `01228` play 99.42% of the play-all, and are
+transcoded, the other four versions skipped as played by them. The two
+title cards, 5.8 s, are not transcoded. Weighed and set aside the same
+day: keeping the versions that between them play the whole (`01235` and
+`01236`), which needs a coverage search in ARM and naming by near-copies
+in reelbarrow, for one disc.
 
 ## Measured: clips no playlist plays alone
 
@@ -123,20 +146,21 @@ lost, and ARM needs no change for clips. The data is reelbarrow's
    recorded with `parts` as before.
 3. Job 79's backfill, after the deploy and once ARM is idle (Will says
    when): `tools/arm-reencode/reencode.py 79` with `--run`, `--check`,
-   then `--finish`. The tool runs ARM's own patched code, so the deployed
-   rule picks `01227` and `01228`, skips `01226`, and rewrites the record;
-   `--finish` deletes the December `title_75.mkv` with the rest of the old
-   transcodes (Will, 2026-12-09: option b, *"delete `title_75.mkv`
-   afterwards"*). It re-encodes the film too, about 2.5 hours (Will:
-   *"Re-encoding the film is a cost I accept, for the ability to use
-   reencode.py."*). Job 79's last run is `checked` in the tool's state,
-   which `--run` refuses: clear it first. Black, silent padding (above)
-   means nothing is lost.
+   then `--finish`. The tool runs ARM's own patched code and fills in the
+   record's content hash, so the deployed rule picks `01227` and `01228`,
+   skips `01226`, and rewrites the record; `--finish` deletes the December
+   `title_75.mkv` with the rest of the old transcodes (Will, 2026-12-09:
+   option b, *"delete `title_75.mkv` afterwards"*). It re-encodes the film
+   too, 4–5 hours (Will: *"Re-encoding the film is a cost I accept, for the
+   ability to use reencode.py."*). Before letting the film encode, check
+   the log names TheDiscDB's labels and skips `01226`.
 
-   Left alone: `completed/movies/Downton-Abbey (2019)/`, the October run's
-   film and eight extras, padded duplicates among them, which the December
-   re-encode superseded. It is reelbarrow's superseded-sources' to delete
-   (Will, 2026-12-09: *"Leave it for superseded-sources."*).
+   Done 2026-12-10: the December run's `--finish`, which deleted the
+   October run's film and eight extras in
+   `completed/movies/Downton-Abbey (2019)/` and renamed the December
+   folder to it. Will chose it that day over leaving the October folder
+   to superseded-sources, once it was found to be that run's unfinished
+   deletion.
 4. Retire: the permanent facts are already in the docs; delete this spec,
    log the slug.
 

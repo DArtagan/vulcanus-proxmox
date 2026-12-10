@@ -140,6 +140,20 @@ def reset_record(record: Record) -> Record:
     return record
 
 
+def fresh_record(state: dict) -> Record:
+    """Return the record a run starts from: the saved one, reset.
+
+    The disc's content hash goes in if the record lacks one, as a job ripped
+    before ARM recorded it does; the labels code finds TheDiscDB's labels for
+    the disc by it, and without them a run transcodes every title over
+    MINLENGTH.
+    """
+    record = reset_record(state["saved"]["record"])
+    if state.get("content_hash") and not record.get("thediscdb_content_hash"):
+        record["thediscdb_content_hash"] = state["content_hash"]
+    return record
+
+
 def transcodes(record: Record | None) -> dict[int, str]:
     """Return each transcoded title's path, by HandBrake's number for it."""
     return {
@@ -631,7 +645,23 @@ def plan(
         "old": transcodes(record),
         "old_path": job.path,
         "encopts": encopts,
+        "content_hash": content_hash(arm, record),
     }, problems
+
+
+def content_hash(arm: SimpleNamespace, record: Record) -> str | None:
+    """Return the disc's content hash: the record's, or read from its backup.
+
+    A Blu-ray backup keeps the disc's BDMV/STREAM, so the hash ARM takes of
+    the disc at identify is taken of the backup by the same code. A DVD's is
+    over the VIDEO_TS inside its image, which this doesn't open, so a DVD
+    lacking one has none.
+    """
+    if record.get("thediscdb_content_hash"):
+        return record["thediscdb_content_hash"]
+    if record.get("form") != "bluray-backup":
+        return None
+    return arm.utils._arm_content_hash(record["folder"])  # noqa: SLF001
 
 
 def start(arm: SimpleNamespace, job: object, encopts: str | None = None) -> int:
@@ -711,7 +741,7 @@ def prepare(arm: SimpleNamespace, job: object, state: dict) -> None:
     job.errors = None
     job.tracks.filter_by(source="HandBrake").delete()
     arm.db.session.commit()
-    replace_record(arm, job, reset_record(state["saved"]["record"]))
+    replace_record(arm, job, fresh_record(state))
 
 
 def encode(arm: SimpleNamespace, job: object, state: dict) -> dict[int, str]:
