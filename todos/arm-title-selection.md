@@ -12,17 +12,23 @@ Slug `arm-title-selection`. Branch `arm-title-selection`, worktree
 
 ## Status
 
-| What | State |
-|---|---|
-| A whole or its parts, by TheDiscDB's labels | built on the branch, tested; not deployed |
-| MINLENGTH a minute, short titles by TheDiscDB's labels | built on the branch, tested; not deployed |
-| Two jobs given one completed folder | built on the branch, tested; not deployed |
-| A play-all's parts looked for among the titles TheDiscDB labels | built on the branch, tested against job 79's playlists; not deployed |
-| A re-encode fills in a record's missing content hash | built on the branch, tested; not deployed |
-| A disc TheDiscDB names looked up in OMDb, for its year range and poster | built on the branch, tested; not deployed |
-| Clips TheDiscDB labels that no playlist plays alone | measured: none on our discs |
-| A playlist playing one clip takes the clip's label | built on the branch, tested against job 79's playlists and TheDiscDB's reply; not deployed |
+Deployed 2026-12-10 (`main` at `52f5712e`): the labels rule for a whole or
+its parts, a play-all's parts looked for among the titles TheDiscDB labels,
+MINLENGTH a minute with short titles by TheDiscDB's labels, a corrected
+title's folder of its own, OMDb's name and poster for a disc TheDiscDB
+names, and a re-encode's content hash filled from the backup. Job 79 was
+re-encoded under it the same day.
 
+Built on the branch, not deployed:
+
+| What | Why it's needed |
+|---|---|
+| A playlist that plays one clip whole takes the clip's label | TheDiscDB labels many short extras by clip; job 79's re-encode skipped four as unlabelled |
+| A title skipped as short and unlabelled is recorded as `short_and_unlabelled` | recorded as played by kept titles, which nothing played, reelbarrow's model refuses the manifest, and the exporter has skipped job 79 since |
+
+The second changes the manifest's contract, so reelbarrow's image that
+accepts the reason (`manifest-loop`'s `a7232d8`, pull request 49) is
+released before this branch is deployed: the exporter runs that image.
 Deploy only while ARM is idle: a changed script renames the init-scripts
 ConfigMap and Flux rolls ARM (*Stage 2* in the docs).
 
@@ -142,38 +148,53 @@ label: ARM looked labels up by playlist alone. Job 79's re-encode,
 2026-12-10, skipped four featurettes TheDiscDB labels by clip as short and
 unlabelled: *The Royal Visit*, *True to the Twenties*, *Welcome to Downton
 Abbey* and *The Brilliance of Julian Fellowes*, 2–3 minutes each, each the
-only clip of its own playlist. A playlist playing one whole clip now takes
-the clip's label, as reelbarrow's naming does, when TheDiscDB's length for
-the clip is within a second of it. Job 79's playlists then keep all four;
-they are in its raw backup, for a re-encode of the job. The data is reelbarrow's
-`captures/manifest-loop/clips/`.
+only clip of its own playlist. A playlist now takes the label of a clip it
+plays whole and alone: one play item whose IN and OUT times are the clip's
+presentation start and end, read from its CLIPINF. Job 79's playlists then
+keep all four; they are in its raw backup, for a re-encode of the job. The
+data is reelbarrow's `captures/manifest-loop/clips/`.
+
+**Whole, not by length.** A play item can play any stretch of a clip. Of
+the 5,043 play items on the four backups read locally (jobs 78, 79, 80 and
+83), 4,598 play their clip's span to the tick, 145 stop one frame (1,876
+ticks) short of its end, and 300 play part of it: a menu loop playing a
+330 s clip five seconds at a time, and menu transitions playing 7.007 s of
+a 7.049 s or 14.056 s clip. The one-frame-short items are menu
+transitions too, so the span is matched to the tick. A first version took a
+clip's label when the playlist ran within a second of TheDiscDB's length
+for the clip; on the 38 Blu-rays on the share TheDiscDB knows, all 372
+one-clip playlists of a labelled clip were within that second (2026-12-10,
+`captures/manifest-loop/clip-length/`), so the length decided nothing there
+and stood in for the question. Will, 2026-12-10: *"We're looking to build
+the most correct solution."* So the clip's own span decides, and
+TheDiscDB's lengths aren't asked for.
 
 ## Doing it
 
-1. Deploy, while ARM is idle. Confirm 25 `source-patches: applied` lines in
-   `arm.log`, `title-labels-code` and `completed-folder-unique` among them.
-2. The next Blu-ray TheDiscDB knows: its job log names TheDiscDB's labels
-   (`TheDiscDB labels N titles of <hash>`), and a whole decided by them is
-   recorded with `parts` as before.
-3. Job 79's backfill, after the deploy and once ARM is idle (Will says
-   when): `tools/arm-reencode/reencode.py 79` with `--run`, `--check`,
-   then `--finish`. The tool runs ARM's own patched code and fills in the
-   record's content hash, so the deployed rule picks `01227` and `01228`,
-   skips `01226`, and rewrites the record; `--finish` deletes the December
-   `title_75.mkv` with the rest of the old transcodes (Will, 2026-12-09:
-   option b, *"delete `title_75.mkv` afterwards"*). It re-encodes the film
-   too, 4–5 hours (Will: *"Re-encoding the film is a cost I accept, for the
-   ability to use reencode.py."*). Before letting the film encode, check
-   the log names TheDiscDB's labels and skips `01226`.
-
-   Done 2026-12-10: the December run's `--finish`, which deleted the
-   October run's film and eight extras in
-   `completed/movies/Downton-Abbey (2019)/` and renamed the December
-   folder to it. Will chose it that day over leaving the October folder
-   to superseded-sources, once it was found to be that run's unfinished
-   deletion.
-4. Retire: the permanent facts are already in the docs; delete this spec,
+1. Release reelbarrow's image with `short_and_unlabelled`, then deploy this
+   branch while ARM is idle. Confirm 25 `source-patches: applied` lines in
+   `arm.log` and none `cannot apply`.
+2. Re-encode job 79 again (Will, 2026-12-10: *"We'll be re-encoding job
+   79."*): `tools/arm-reencode/reencode.py 79` with `--run`, `--check`,
+   then `--finish`. Before the film is left to encode, check that the log
+   names TheDiscDB's labels and keeps `01229`, `01230`, `01232` and
+   `01233`; afterwards, that the exporter writes the job's manifest again.
+   Then recapture its reelbarrow fixture as `manifest-loop`'s spec says.
+3. The 13 Downton series discs queued for re-encode (`preset-reencode`),
+   each now asking TheDiscDB by the hash the tool fills in.
+4. The next Blu-ray TheDiscDB knows, ripped new: its log names TheDiscDB's
+   labels and OMDb's name, and its labelled short extras are transcoded.
+5. Retire: the permanent facts are already in the docs; delete this spec,
    log the slug.
+
+Done 2026-12-10, job 79's first re-encode under the deployed rule: its
+featurettes `01227` and `01228`, *Deleted Scenes* and the recap
+transcoded, the play-all skipped, `--check` passed, and `--finish`
+deleting the December transcodes, `title_75.mkv` among them. Before it,
+the December run's `--finish` deleted the October run's film and eight
+extras in `completed/movies/Downton-Abbey (2019)/`; Will chose that over
+leaving them to superseded-sources once they were found to be that run's
+unfinished deletion.
 
 ## Done when
 
@@ -182,8 +203,9 @@ they are in its raw backup, for a re-encode of the job. The data is reelbarrow's
   `completed/` folder.
 - A job corrected to a name a completed folder already has gets a folder of
   its own, or fails; none succeeds with a transcode left in `transcode/`.
-- Job 79's featurettes are two transcodes, of `01227` and `01228`, its
-  record saying so, and `title_75.mkv` is gone.
+- Job 79's extras are transcodes of `01227`, `01228`, `01229`, `01230`,
+  `01231`, `01232`, `01233` and `01234`, its record saying so and its
+  manifest exported.
 
 ## Prompt to open with
 

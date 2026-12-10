@@ -41,7 +41,7 @@ query ByHash($hash: String!) {
   ) {
     nodes {
       releases {
-        discs { contentHash titles { sourceFile duration item { title type } } }
+        discs { contentHash titles { sourceFile item { title type } } }
       }
     }
   }
@@ -55,12 +55,9 @@ _ARM_FEATURE = "MainMovie"
 _ARM_UNWANTED = frozenset({"Other"})
 # Below this, a title on a disc TheDiscDB knows is transcoded only if labelled.
 _ARM_UNLABELLED_MINIMUM = 420
-# Seconds a playlist may differ from the clip label it takes, TheDiscDB's
-# lengths being whole seconds. reelbarrow's tolerance for the same match.
-_ARM_CLIP_LENGTH_TOLERANCE = 1
 
-# A label: its name, its type, and TheDiscDB's length in whole seconds.
-Label = tuple[str, str, int | None]
+# A label: its name and its type.
+Label = tuple[str, str]
 
 
 def arm_title_labels(job: "Job") -> dict[str, Label] | None:
@@ -68,8 +65,8 @@ def arm_title_labels(job: "Job") -> dict[str, Label] | None:
 
     Returns a dict from each source, in lower case, to its label: a source is
     a playlist (`00800.mpls`), a clip (`00352.m2ts`) or a DVD title (`01`),
-    and a label the (name, type, seconds) that every release record labelling
-    it agrees on.
+    and a label the (name, type) that every release record labelling it
+    agrees on.
     Returns None when the disc has no content hash, TheDiscDB doesn't know
     it, or TheDiscDB can't be asked; the caller then decides without labels,
     so none of these fails the job.
@@ -145,24 +142,11 @@ def _arm_agreed_labels(data: dict, content_hash: str) -> dict[str, Label] | None
                     source = (title.get("sourceFile") or "").lower()
                     if source and item.get("title") and item.get("type"):
                         found.setdefault(source, set()).add(
-                            (
-                                item["title"],
-                                item["type"],
-                                _arm_seconds(title.get("duration")),
-                            )
+                            (item["title"], item["type"])
                         )
     if not known:
         return None
     return {source: next(iter(v)) for source, v in found.items() if len(v) == 1}
-
-
-def _arm_seconds(duration: object) -> int | None:
-    """Return TheDiscDB's `H:MM:SS` in seconds, or None if it isn't one."""
-    try:
-        hours, minutes, seconds = (int(part) for part in str(duration).split(":"))
-    except ValueError:
-        return None
-    return hours * 3600 + minutes * 60 + seconds
 
 
 def arm_label(labels: dict[str, Label], title: dict) -> Label | None:
@@ -170,9 +154,12 @@ def arm_label(labels: dict[str, Label], title: dict) -> Label | None:
 
     A playlist's own label first. TheDiscDB lists many short extras by clip
     instead (`00352.m2ts`), each played alone by a playlist of its own, so a
-    playlist playing one clip, as long as TheDiscDB's label for the clip
-    within a second, takes that clip's label; one playing part of a clip
-    doesn't. A DVD title by its number.
+    playlist that plays one clip whole, from its first frame to its last and
+    nothing else, takes the clip's label: its `clip`, which
+    `_arm_bluray_titles` sets only then. A play item can play any stretch of
+    a clip, as a menu loop plays a long one five seconds at a time, and a
+    playlist playing part of a labelled clip is not that extra. A DVD title
+    by its number.
     """
     source = title["source"]
     if "disc_title" in source:
@@ -180,20 +167,9 @@ def arm_label(labels: dict[str, Label], title: dict) -> Label | None:
     if "playlist" not in source:
         return None
     own = labels.get(source["playlist"].lower())
-    if own is not None:
+    if own is not None or "clip" not in title:
         return own
-    clips = {segment[0] for segment in title["segments"]}
-    if len(clips) != 1:
-        return None
-    label = labels.get(f"{clips.pop()}.m2ts".lower())
-    seconds = sum(segment[3] for segment in title["segments"])
-    if (
-        label is None
-        or label[2] is None
-        or abs(label[2] - int(seconds)) > _ARM_CLIP_LENGTH_TOLERANCE
-    ):
-        return None
-    return label
+    return labels.get(f"{title['clip']}.m2ts".lower())
 
 
 def arm_names_parts(labels: dict[str, Label] | None, whole: dict) -> bool:

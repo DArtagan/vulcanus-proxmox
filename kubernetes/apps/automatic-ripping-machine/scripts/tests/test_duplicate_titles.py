@@ -754,7 +754,7 @@ class EndToEnd(unittest.TestCase):
         (self.raw / "BDMV" / "PLAYLIST" / "00007.mpls").write_bytes(
             mpls([("00099", 0, 16 * TICK)], [(1, 0, 0)])
         )
-        self.ns["labels"][80] = {"00001.mpls": ("Episode 1", "Episode", None)}
+        self.ns["labels"][80] = {"00001.mpls": ("Episode 1", "Episode")}
         skip = self.ns["_arm_duplicate_titles"](str(self.raw), self.job())
         self.assertIn(7, skip)
         self.assertIn("TheDiscDB labels it as nothing to keep", skip[7])
@@ -943,10 +943,11 @@ class Orders(unittest.TestCase):
         self.assertEqual(skip, {2: "is a copy of title 1"})
 
 
-def clip_information(*starts: int) -> bytes:
+def clip_information(*starts: int, seconds: float = 600) -> bytes:
     """Build a clip's CLIPINF with one STC sequence for each of `starts`."""
     sequences = b"".join(
-        struct.pack(">HIII", 0x1011, 0, start, start + 600 * TICK) for start in starts
+        struct.pack(">HIII", 0x1011, 0, start, start + round(seconds * TICK))
+        for start in starts
     )
     info = struct.pack(">BBIBB", 0, 1, 0, len(starts), 0) + sequences
     return (

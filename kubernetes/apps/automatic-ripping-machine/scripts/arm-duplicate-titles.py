@@ -456,8 +456,19 @@ def _arm_still(srcpath: str, piece: tuple, cache: dict) -> bool:
 
 def _arm_clip_start(srcpath: str, clip: str, cache: dict) -> int:
     # When a clip's first frame is presented, which its play items' times count
-    # from: the presentation start of its CLIPINF's only STC sequence.
-    if clip not in cache:
+    # from.
+    return _arm_clip_span(srcpath, clip, cache)[0]
+
+
+def _arm_clip_span(srcpath: str, clip: str, cache: dict) -> tuple[int, int]:
+    """Return when a clip's first frame is presented and its last ends.
+
+    In the 45 kHz ticks its play items' IN and OUT times count: the
+    presentation start and end of its CLIPINF's only STC sequence. A clip of
+    more than one time base is refused, as no one pair of times spans it.
+    """
+    key = ("span", clip)
+    if key not in cache:
         path = os.path.join(srcpath, "BDMV", "CLIPINF", f"{clip}.clpi")
         data = _arm_pathlib.Path(path).read_bytes()
         if data[:4] != b"HDMV":
@@ -467,8 +478,8 @@ def _arm_clip_start(srcpath: str, clip: str, cache: dict) -> int:
         if data[sequences + 5] != 1 or data[sequences + 10] != 1:
             message = f"{path} has more than one time base"
             raise ValueError(message)
-        cache[clip] = _arm_struct.unpack_from(">I", data, sequences + 18)[0]
-    return cache[clip]
+        cache[key] = _arm_struct.unpack_from(">II", data, sequences + 18)
+    return cache[key]
 
 
 def _arm_ssim(first: bytes, second: bytes) -> float:
@@ -893,7 +904,7 @@ def _arm_bluray_titles(srcpath: str, tracks: dict[int, "Track"]) -> dict[int, di
     )
     folder = os.path.join(srcpath, "BDMV", "PLAYLIST")
     playlists = {name.lower(): name for name in os.listdir(folder)}
-    titles = {}
+    titles, spans = {}, {}
     for title in title_set["TitleList"]:
         if title["Index"] not in tracks:
             continue
@@ -904,7 +915,30 @@ def _arm_bluray_titles(srcpath: str, tracks: dict[int, "Track"]) -> dict[int, di
             "chapters": chapters,
             "source": {"playlist": name},
         }
+        clip = _arm_whole_clip(srcpath, segments, spans)
+        if clip is not None:
+            titles[title["Index"]]["clip"] = clip
     return titles
+
+
+def _arm_whole_clip(srcpath: str, segments: list[tuple], spans: dict) -> str | None:
+    """Return the clip a playlist plays whole and alone, or None.
+
+    It does when it is one play item whose IN and OUT times are the clip's
+    presentation start and end, to the tick: on our discs every play item
+    playing a whole clip does, and one a frame short is a menu's. A clip
+    whose information can't be read gives None, so the title takes no clip
+    label, and nothing else is lost.
+    """
+    if len(segments) != 1:
+        return None
+    clip, start, end, _ = segments[0]
+    try:
+        span = _arm_clip_span(srcpath, clip, spans)
+    except (OSError, ValueError) as error:
+        logging.warning("Clip %s's span can't be read: %r", clip, error)
+        return None
+    return clip if (start, end) == span else None
 
 
 def _arm_mpls(path: str) -> tuple[list[tuple], list[float]]:

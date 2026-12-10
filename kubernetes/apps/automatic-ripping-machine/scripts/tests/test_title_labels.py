@@ -5,9 +5,9 @@ It is appended to ARM's handbrake.py before arm-duplicate-titles.py.
 Run with `python3 -m unittest discover -s .` from this directory.
 
 TheDiscDB's reply is built in its GraphQL shape and answered by a stand-in
-for urlopen. The cases are shaped after discs TheDiscDB holds: job 79's
-featurette play-all (*Downton Abbey*, 2019), whose parts it names and whose
-whole it calls "Play All"; *Spider-Verse*'s film, its feature and credits two
+for urlopen. The cases are shaped after discs TheDiscDB holds: *Downton Abbey*
+(2019)'s featurette play-all, whose parts it names and whose whole it calls
+"Play All"; *Spider-Verse*'s film, its feature and credits two
 titles; Robin Hood's making-of, one documentary it names whole.
 """
 
@@ -15,24 +15,22 @@ import http.client
 import io
 import json
 import logging
+import tempfile
 import types
 import unittest
+from pathlib import Path
 from types import MappingProxyType
 
-from test_duplicate_titles import back_to_back, load, title
+from test_duplicate_titles import TICK, back_to_back, clip_information, load, title
 from test_source_patches import load_script
 
 HASH = "6586016A6669180E10B1667F1F636F18"
 
 
 def reply(
-    *titles: tuple[str, str | None, str | None, str],
-    content_hash: str = HASH,
+    *titles: tuple[str, str | None, str | None], content_hash: str = HASH
 ) -> dict:
-    """TheDiscDB's reply for one release record of the disc.
-
-    Each title is (source, name, type, duration as `H:MM:SS`).
-    """
+    """TheDiscDB's reply for one release record of the disc."""
     return {
         "data": {
             "mediaItems": {
@@ -46,11 +44,10 @@ def reply(
                                         "titles": [
                                             {
                                                 "sourceFile": source,
-                                                "duration": duration,
                                                 "item": name
                                                 and {"title": name, "type": kind},
                                             }
-                                            for source, name, kind, duration in titles
+                                            for source, name, kind in titles
                                         ],
                                     }
                                 ]
@@ -99,12 +96,10 @@ class Asking(unittest.TestCase):
 
     def test_its_labels_by_source(self) -> None:
         self.answer = reply(
-            ("01227.MPLS", "Upstairs Cast", "Featurette", "0:07:26"),
-            ("00800.mpls", None, None, "2:01:43"),
+            ("01227.MPLS", "Upstairs Cast", "Featurette"),
+            ("00800.mpls", None, None),
         )
-        self.assertEqual(
-            self.labels(), {"01227.mpls": ("Upstairs Cast", "Featurette", 446)}
-        )
+        self.assertEqual(self.labels(), {"01227.mpls": ("Upstairs Cast", "Featurette")})
         self.assertEqual(self.asked[0]["variables"], {"hash": HASH})
         self.assertEqual(self.asked[0]["headers"], {"Content-Type": "application/json"})
 
@@ -144,8 +139,8 @@ class Asking(unittest.TestCase):
             self.labels()
 
     def test_records_that_disagree_label_nothing(self) -> None:
-        one = reply(("01226.mpls", "Play All", "Extra", "0:16:54"))
-        other = reply(("01226.mpls", "Cast", "Featurette", "0:16:54"))
+        one = reply(("01226.mpls", "Play All", "Extra"))
+        other = reply(("01226.mpls", "Cast", "Featurette"))
         one["data"]["mediaItems"]["nodes"] += other["data"]["mediaItems"]["nodes"]
         self.answer = one
         self.assertEqual(self.labels(), {})
@@ -153,7 +148,7 @@ class Asking(unittest.TestCase):
 
 def labelled(**by_playlist: tuple[str, str]) -> dict:
     """Labels by playlist number, as `arm_title_labels` returns them."""
-    return {f"{k}.mpls": (*v, None) for k, v in by_playlist.items()}
+    return {f"{k}.mpls": v for k, v in by_playlist.items()}
 
 
 class Wholes(unittest.TestCase):
@@ -161,8 +156,9 @@ class Wholes(unittest.TestCase):
         self.ns = load(self)
 
     def featurettes(self) -> dict:
-        # Job 79's 01226.mpls: two featurettes back to back, a chapter at the
-        # join, which on a movie disc ARM's own rule keeps whole.
+        # Downton Abbey (2019)'s 01226.mpls: two featurettes back to back, a
+        # chapter at the join, which on a movie disc ARM's own rule keeps
+        # whole.
         a = title(("A", 0, 446), playlist="01227.mpls")
         b = title(("B", 0, 567), playlist="01228.mpls")
         whole = back_to_back(a, b)
@@ -270,7 +266,7 @@ class Short(unittest.TestCase):
         self.assertTrue(self.short(labels, "00010.mpls", 90))
 
     def test_a_dvds_title_by_its_number(self) -> None:
-        labels = {"02": ("Cary Elwes Video Diary", "Extra", 235)}
+        labels = {"02": ("Cary Elwes Video Diary", "Extra")}
 
         def dvd(number: int) -> dict:
             return {"segments": [], "source": {"disc_title": number}}
@@ -280,57 +276,81 @@ class Short(unittest.TestCase):
 
 
 class ByClip(unittest.TestCase):
-    """A playlist playing one clip takes the label TheDiscDB gives the clip.
+    """A playlist playing one clip whole takes the label TheDiscDB gives it.
 
-    Job 79's disc labels four short featurettes by clip, each played alone by
-    a playlist of its own: The Royal Visit is 00352.m2ts, 0:03:15, played by
-    01229.mpls for 195.9 s.
+    *Downton Abbey* (2019) labels four short featurettes by clip, each played
+    whole and alone by a playlist of its own: The Royal Visit is 00352.m2ts,
+    which 01229.mpls plays from its first tick to its last. Its menu loop,
+    00010.mpls, plays one 330 s clip five seconds at a time, and its menu
+    transitions play 7 s of a 14 s clip: a play item can play any stretch of
+    a clip.
     """
 
-    ROYAL_VISIT = MappingProxyType(
-        {"00352.m2ts": ("The Royal Visit", "Featurette", 195)}
-    )
+    ROYAL_VISIT = MappingProxyType({"00352.m2ts": ("The Royal Visit", "Featurette")})
+    START = 600 * TICK
 
     def setUp(self) -> None:
         self.ns = load(self)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.raw = Path(tmp.name)
+        (self.raw / "BDMV" / "CLIPINF").mkdir(parents=True)
+        (self.raw / "BDMV" / "CLIPINF" / "00352.clpi").write_bytes(
+            clip_information(self.START, seconds=195.9)
+        )
+        self.end = self.START + round(195.9 * TICK)
 
-    def label(self, *segments: tuple, labels: dict | None = None) -> object:
-        made = title(*segments, playlist="01229.mpls")
+    def whole_clip(self, *segments: tuple) -> str | None:
+        segs = [(clip, a, b, (b - a) / TICK) for clip, a, b in segments]
+        return self.ns["_arm_whole_clip"](str(self.raw), segs, {})
+
+    def label(self, clip: str | None, labels: dict | None = None) -> object:
+        made = title(("00352", self.START, self.end), playlist="01229.mpls")
+        if clip is not None:
+            made["clip"] = clip
         return self.ns["arm_label"](dict(labels or self.ROYAL_VISIT), made)
 
-    def test_a_playlist_of_one_labelled_clip_takes_its_label(self) -> None:
-        self.assertEqual(
-            self.label(("00352", 0, 195.9)), ("The Royal Visit", "Featurette", 195)
+    def test_a_playlist_of_one_clip_from_its_start_to_its_end_plays_it_whole(
+        self,
+    ) -> None:
+        self.assertEqual(self.whole_clip(("00352", self.START, self.end)), "00352")
+
+    def test_a_playlist_a_frame_short_of_the_clip_does_not(self) -> None:
+        # The menu transitions' 7.007 s of a 7.049 s clip.
+        self.assertIsNone(self.whole_clip(("00352", self.START, self.end - 1876)))
+
+    def test_a_slice_of_the_clip_does_not(self) -> None:
+        self.assertIsNone(self.whole_clip(("00352", self.START, self.START + 5 * TICK)))
+
+    def test_two_play_items_do_not(self) -> None:
+        half = self.START + 90 * TICK
+        self.assertIsNone(
+            self.whole_clip(("00352", self.START, half), ("00352", half, self.end))
         )
 
+    def test_a_clip_whose_information_cant_be_read_does_not(self) -> None:
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        self.assertIsNone(self.whole_clip(("00353", self.START, self.end)))
+
+    def test_a_playlist_playing_a_labelled_clip_whole_takes_its_label(self) -> None:
+        self.assertEqual(self.label("00352"), ("The Royal Visit", "Featurette"))
+
     def test_so_the_short_featurette_is_transcoded(self) -> None:
-        made = title(("00352", 0, 195.9), playlist="01229.mpls")
+        made = title(("00352", self.START, self.end), playlist="01229.mpls")
+        made["clip"] = "00352"
         self.assertFalse(self.ns["arm_too_short"](dict(self.ROYAL_VISIT), made, 195))
 
     def test_the_playlists_own_label_comes_first(self) -> None:
-        labels = {**self.ROYAL_VISIT, "01229.mpls": ("Royal Visit", "Extra", 195)}
-        self.assertEqual(
-            self.label(("00352", 0, 195.9), labels=labels),
-            ("Royal Visit", "Extra", 195),
-        )
+        labels = {**self.ROYAL_VISIT, "01229.mpls": ("Royal Visit", "Extra")}
+        self.assertEqual(self.label("00352", labels), ("Royal Visit", "Extra"))
 
-    def test_a_playlist_of_part_of_the_clip_does_not(self) -> None:
-        self.assertIsNone(self.label(("00352", 0, 60)))
-
-    def test_a_playlist_of_the_clip_and_another_does_not(self) -> None:
-        self.assertIsNone(self.label(("00352", 0, 195.9), ("00351", 0, 4.5)))
-
-    def test_a_clip_label_without_a_length_is_not_taken(self) -> None:
-        labels = {"00352.m2ts": ("The Royal Visit", "Featurette", None)}
-        self.assertIsNone(self.label(("00352", 0, 195.9), labels=labels))
-
-    def test_the_length_is_read_from_thediscdbs_reply(self) -> None:
-        self.assertEqual(self.ns["_arm_seconds"]("0:03:15"), 195)
-        self.assertIsNone(self.ns["_arm_seconds"](None))
+    def test_a_playlist_not_playing_it_whole_takes_none(self) -> None:
+        self.assertIsNone(self.label(None))
 
 
 class FeaturettePlayAll(unittest.TestCase):
-    """Job 79's featurettes, as its playlists play them, to the second.
+    """*Downton Abbey* (2019)'s featurettes, as its playlists play them.
 
     Each featurette is offered three ways: alone (01223, 01224), with the
     copyright card (01227, 01228, which TheDiscDB labels), and with its own
