@@ -58,15 +58,23 @@ class _ArmSkip(str):  # noqa: SLOT000
     """Why a title isn't transcoded, and the title kept that plays it.
 
     It reads as the reason wherever that is logged or notified. `played_by` is
-    set where no whole's parts say what plays the title.
+    set where no whole's parts say what plays the title. `recorded` is the
+    record's reason: `played_by_kept_titles` unless nothing plays the title.
     """
 
     played_by: int | None
+    recorded: str
 
     # ARM's Python is 3.10, which has no typing.Self.
-    def __new__(cls, reason: str, played_by: int | None = None) -> "_ArmSkip":  # noqa: PYI034
+    def __new__(  # noqa: PYI034
+        cls,
+        reason: str,
+        played_by: int | None = None,
+        recorded: str = "played_by_kept_titles",
+    ) -> "_ArmSkip":
         skip = super().__new__(cls, reason)
         skip.played_by = played_by
+        skip.recorded = recorded
         return skip
 
 
@@ -143,7 +151,11 @@ def _arm_settle(
                 break
             played_by = onward
         settled[number] = (
-            _ArmSkip(str(reason), played_by)
+            _ArmSkip(
+                str(reason),
+                played_by,
+                getattr(reason, "recorded", "played_by_kept_titles"),
+            )
             if played_by != getattr(reason, "played_by", None)
             else reason
         )
@@ -317,7 +329,7 @@ def _arm_labelled(
         number
         for number in group
         if labels
-        and (label := arm_label(labels, titles[number]["source"])) is not None
+        and (label := arm_label(labels, titles[number])) is not None
         and label[1] not in _ARM_UNWANTED
     ]
     return found[0] if len(found) == 1 else None
@@ -378,7 +390,7 @@ def _arm_frame(srcpath: str, clip: str, time: int, cache: dict, *, last: bool) -
     key = (clip, time, last)
     if key not in cache:
         stream = os.path.join(srcpath, "BDMV", "STREAM", f"{clip}.m2ts")
-        at = (time - _arm_clip_start(srcpath, clip, cache)) / _ARM_BD_TICK
+        at = (time - _arm_clip_span(srcpath, clip, cache)[0]) / _ARM_BD_TICK
         window = (
             ["-ss", f"{max(at - 1, 0):.3f}", "-t", f"{min(at, 1):.3f}"]
             if last
@@ -442,10 +454,15 @@ def _arm_still(srcpath: str, piece: tuple, cache: dict) -> bool:
     return cache[key]
 
 
-def _arm_clip_start(srcpath: str, clip: str, cache: dict) -> int:
-    # When a clip's first frame is presented, which its play items' times count
-    # from: the presentation start of its CLIPINF's only STC sequence.
-    if clip not in cache:
+def _arm_clip_span(srcpath: str, clip: str, cache: dict) -> tuple[int, int]:
+    """Return when a clip's first frame is presented and its last ends.
+
+    In the 45 kHz ticks its play items' IN and OUT times count: the
+    presentation start and end of its CLIPINF's only STC sequence. A clip of
+    more than one time base is refused, as no one pair of times spans it.
+    """
+    key = ("span", clip)
+    if key not in cache:
         path = os.path.join(srcpath, "BDMV", "CLIPINF", f"{clip}.clpi")
         data = _arm_pathlib.Path(path).read_bytes()
         if data[:4] != b"HDMV":
@@ -455,8 +472,8 @@ def _arm_clip_start(srcpath: str, clip: str, cache: dict) -> int:
         if data[sequences + 5] != 1 or data[sequences + 10] != 1:
             message = f"{path} has more than one time base"
             raise ValueError(message)
-        cache[clip] = _arm_struct.unpack_from(">I", data, sequences + 18)[0]
-    return cache[clip]
+        cache[key] = _arm_struct.unpack_from(">II", data, sequences + 18)
+    return cache[key]
 
 
 def _arm_ssim(first: bytes, second: bytes) -> float:
@@ -497,10 +514,13 @@ def _arm_short(
     (`arm_too_short`). Titles already in `skip` keep their own reason.
     """
     return {
-        number: _ArmSkip("is short, and TheDiscDB labels it as nothing to keep")
+        number: _ArmSkip(
+            "is short, and TheDiscDB labels it as nothing to keep",
+            recorded="short_and_unlabelled",
+        )
         for number, title in titles.items()
         if number not in skip
-        and arm_too_short(labels, title["source"], int(tracks[number].length))
+        and arm_too_short(labels, title, int(tracks[number].length))
     }
 
 
@@ -591,7 +611,7 @@ def _arm_named_parts(
     labelled = [
         number
         for number, title in titles.items()
-        if (label := arm_label(labels, title["source"])) is not None
+        if (label := arm_label(labels, title)) is not None
         and label[1] not in _ARM_UNWANTED
     ]
     parts = _arm_parts(titles, units, whole, labelled)
@@ -878,7 +898,7 @@ def _arm_bluray_titles(srcpath: str, tracks: dict[int, "Track"]) -> dict[int, di
     )
     folder = os.path.join(srcpath, "BDMV", "PLAYLIST")
     playlists = {name.lower(): name for name in os.listdir(folder)}
-    titles = {}
+    titles, spans = {}, {}
     for title in title_set["TitleList"]:
         if title["Index"] not in tracks:
             continue
@@ -889,7 +909,30 @@ def _arm_bluray_titles(srcpath: str, tracks: dict[int, "Track"]) -> dict[int, di
             "chapters": chapters,
             "source": {"playlist": name},
         }
+        clip = _arm_whole_clip(srcpath, segments, spans)
+        if clip is not None:
+            titles[title["Index"]]["clip"] = clip
     return titles
+
+
+def _arm_whole_clip(srcpath: str, segments: list[tuple], spans: dict) -> str | None:
+    """Return the clip a playlist plays whole and alone, or None.
+
+    It does when it is one play item whose IN and OUT times are the clip's
+    presentation start and end, to the tick: on our discs every play item
+    playing a whole clip does, and one a frame short is a menu's. A clip
+    whose information can't be read gives None, so the title takes no clip
+    label, and nothing else is lost.
+    """
+    if len(segments) != 1:
+        return None
+    clip, start, end, _ = segments[0]
+    try:
+        span = _arm_clip_span(srcpath, clip, spans)
+    except (OSError, ValueError) as error:
+        logging.warning("Clip %s's span can't be read: %r", clip, error)
+        return None
+    return clip if (start, end) == span else None
 
 
 def _arm_mpls(path: str) -> tuple[list[tuple], list[float]]:
@@ -1022,7 +1065,8 @@ def _arm_record_scan(
     }
     for number, reason in skip.items():
         entry = by_number[number]
-        entry |= {"transcode": None, "reason": "played_by_kept_titles"}
+        recorded = getattr(reason, "recorded", "played_by_kept_titles")
+        entry |= {"transcode": None, "reason": recorded}
         played_by = getattr(reason, "played_by", None)
         if played_by is not None and part_of.get(number) != played_by:
             entry["played_by"] = key(played_by)

@@ -758,7 +758,17 @@ class EndToEnd(unittest.TestCase):
         skip = self.ns["_arm_duplicate_titles"](str(self.raw), self.job())
         self.assertIn(7, skip)
         self.assertIn("TheDiscDB labels it as nothing to keep", skip[7])
-        self.assertEqual(self.titles()[7]["reason"], "played_by_kept_titles")
+        # Nothing plays it, so the record doesn't say something does: the
+        # manifest's contract refuses a title played by kept titles that
+        # names none.
+        self.assertEqual(
+            {k: v for k, v in self.titles()[7].items() if k != "handbrake_title"},
+            {
+                "playlist": "00007.mpls",
+                "transcode": None,
+                "reason": "short_and_unlabelled",
+            },
+        )
 
     def test_a_disc_of_neither_kind_is_left_alone(self) -> None:
         job = self.job()
@@ -933,10 +943,11 @@ class Orders(unittest.TestCase):
         self.assertEqual(skip, {2: "is a copy of title 1"})
 
 
-def clip_information(*starts: int) -> bytes:
+def clip_information(*starts: int, seconds: float = 600) -> bytes:
     """Build a clip's CLIPINF with one STC sequence for each of `starts`."""
     sequences = b"".join(
-        struct.pack(">HIII", 0x1011, 0, start, start + 600 * TICK) for start in starts
+        struct.pack(">HIII", 0x1011, 0, start, start + round(seconds * TICK))
+        for start in starts
     )
     info = struct.pack(">BBIBB", 0, 1, 0, len(starts), 0) + sequences
     return (

@@ -56,13 +56,17 @@ _ARM_UNWANTED = frozenset({"Other"})
 # Below this, a title on a disc TheDiscDB knows is transcoded only if labelled.
 _ARM_UNLABELLED_MINIMUM = 420
 
+# A label: its name and its type.
+Label = tuple[str, str]
 
-def arm_title_labels(job: "Job") -> dict[str, tuple[str, str]] | None:
+
+def arm_title_labels(job: "Job") -> dict[str, Label] | None:
     """Ask TheDiscDB for the labels of the job's disc.
 
-    Returns a dict from each title's source, in lower case, to its label: a
-    source is a playlist (`00800.mpls`) or a DVD title (`01`), and a label
-    the (name, type) pair that every release record labelling it agrees on.
+    Returns a dict from each source, in lower case, to its label: a source is
+    a playlist (`00800.mpls`), a clip (`00352.m2ts`) or a DVD title (`01`),
+    and a label the (name, type) that every release record labelling it
+    agrees on.
     Returns None when the disc has no content hash, TheDiscDB doesn't know
     it, or TheDiscDB can't be asked; the caller then decides without labels,
     so none of these fails the job.
@@ -97,7 +101,7 @@ def arm_title_labels(job: "Job") -> dict[str, tuple[str, str]] | None:
     return labels
 
 
-def _arm_agreed(reply: object, content_hash: str) -> dict[str, tuple[str, str]] | None:
+def _arm_agreed(reply: object, content_hash: str) -> dict[str, Label] | None:
     """Read the labels for one disc out of TheDiscDB's reply.
 
     A source keeps its label only where every release record that labels it
@@ -119,15 +123,13 @@ def _arm_agreed(reply: object, content_hash: str) -> dict[str, tuple[str, str]] 
         return None
 
 
-def _arm_agreed_labels(
-    data: dict, content_hash: str
-) -> dict[str, tuple[str, str]] | None:
+def _arm_agreed_labels(data: dict, content_hash: str) -> dict[str, Label] | None:
     """Collect each source's label where its release records agree.
 
     Returns None when no release record holds the disc. Raises KeyError,
     TypeError or AttributeError where `data` isn't shaped as the query asks.
     """
-    found: dict[str, set[tuple[str, str]]] = {}
+    found: dict[str, set[Label]] = {}
     known = False
     for node in data["mediaItems"]["nodes"]:
         for release in node.get("releases") or []:
@@ -147,18 +149,30 @@ def _arm_agreed_labels(
     return {source: next(iter(v)) for source, v in found.items() if len(v) == 1}
 
 
-def arm_label(
-    labels: dict[str, tuple[str, str]], source: dict
-) -> tuple[str, str] | None:
-    """Return a title's label, by its playlist or its DVD title number."""
-    if "playlist" in source:
-        return labels.get(source["playlist"].lower())
+def arm_label(labels: dict[str, Label], title: dict) -> Label | None:
+    """Return a title's label, by its playlist, the clip it plays, or its number.
+
+    A playlist's own label first. TheDiscDB lists many short extras by clip
+    instead (`00352.m2ts`), each played alone by a playlist of its own, so a
+    playlist that plays one clip whole, from its first frame to its last and
+    nothing else, takes the clip's label: its `clip`, which
+    `_arm_bluray_titles` sets only then. A play item can play any stretch of
+    a clip, as a menu loop plays a long one five seconds at a time, and a
+    playlist playing part of a labelled clip is not that extra. A DVD title
+    by its number.
+    """
+    source = title["source"]
     if "disc_title" in source:
         return labels.get(f"{source['disc_title']:02d}")
-    return None
+    if "playlist" not in source:
+        return None
+    own = labels.get(source["playlist"].lower())
+    if own is not None or "clip" not in title:
+        return own
+    return labels.get(f"{title['clip']}.m2ts".lower())
 
 
-def arm_names_parts(labels: dict[str, tuple[str, str]] | None, whole: dict) -> bool:
+def arm_names_parts(labels: dict[str, Label] | None, whole: dict) -> bool:
     """Return whether TheDiscDB leaves a whole's naming to its parts.
 
     It does when it knows the disc and the whole is unlabelled or labelled
@@ -168,12 +182,12 @@ def arm_names_parts(labels: dict[str, tuple[str, str]] | None, whole: dict) -> b
     """
     if labels is None:
         return False
-    own = arm_label(labels, whole["source"])
+    own = arm_label(labels, whole)
     return own is None or (own[1] != _ARM_FEATURE and _ARM_PLAY_ALL in own[0].lower())
 
 
 def arm_keep_parts(
-    labels: dict[str, tuple[str, str]] | None,
+    labels: dict[str, Label] | None,
     whole: dict,
     parts: list[dict],
 ) -> bool | None:
@@ -184,8 +198,8 @@ def arm_keep_parts(
     """
     if labels is None:
         return None
-    own = arm_label(labels, whole["source"])
-    theirs = [arm_label(labels, part["source"]) for part in parts]
+    own = arm_label(labels, whole)
+    theirs = [arm_label(labels, part) for part in parts]
     if (own and own[1] == _ARM_FEATURE) or any(
         label and label[1] == _ARM_FEATURE for label in theirs
     ):
@@ -199,9 +213,7 @@ def arm_keep_parts(
     return None
 
 
-def arm_too_short(
-    labels: dict[str, tuple[str, str]] | None, source: dict, length: int
-) -> bool:
+def arm_too_short(labels: dict[str, Label] | None, title: dict, length: int) -> bool:
     """Return whether a title over MINLENGTH is still too short to transcode.
 
     It is, on a disc TheDiscDB knows, when unlabelled or labelled only as a
@@ -209,5 +221,5 @@ def arm_too_short(
     """
     if labels is None or length >= _ARM_UNLABELLED_MINIMUM:
         return False
-    label = arm_label(labels, source)
+    label = arm_label(labels, title)
     return label is None or label[1] in _ARM_UNWANTED
