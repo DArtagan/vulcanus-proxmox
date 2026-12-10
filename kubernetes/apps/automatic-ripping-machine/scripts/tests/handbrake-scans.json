@@ -4,6 +4,14 @@
       {
         "Index": 48,
         "Type": 1,
+        "Geometry": {
+          "Height": 1080,
+          "PAR": {
+            "Den": 1,
+            "Num": 1
+          },
+          "Width": 1920
+        },
         "AudioList": [
           {
             "TrackNumber": 1,
@@ -61,6 +69,14 @@
       {
         "Index": 57,
         "Type": 1,
+        "Geometry": {
+          "Height": 1080,
+          "PAR": {
+            "Den": 1,
+            "Num": 1
+          },
+          "Width": 1920
+        },
         "AudioList": [
           {
             "TrackNumber": 1,
@@ -140,6 +156,14 @@
       {
         "Index": 1,
         "Type": 1,
+        "Geometry": {
+          "Height": 1080,
+          "PAR": {
+            "Den": 1,
+            "Num": 1
+          },
+          "Width": 1920
+        },
         "AudioList": [
           {
             "TrackNumber": 1,
@@ -208,6 +232,14 @@
       {
         "Index": 23,
         "Type": 1,
+        "Geometry": {
+          "Height": 1080,
+          "PAR": {
+            "Den": 1,
+            "Num": 1
+          },
+          "Width": 1920
+        },
         "AudioList": [
           {
             "TrackNumber": 1,
@@ -254,6 +286,14 @@
       {
         "Index": 1,
         "Type": 1,
+        "Geometry": {
+          "Height": 1080,
+          "PAR": {
+            "Den": 1,
+            "Num": 1
+          },
+          "Width": 1920
+        },
         "AudioList": [
           {
             "TrackNumber": 1,
@@ -289,6 +329,14 @@
       {
         "Index": 1,
         "Type": 0,
+        "Geometry": {
+          "Height": 480,
+          "PAR": {
+            "Den": 9,
+            "Num": 8
+          },
+          "Width": 720
+        },
         "AudioList": [
           {
             "TrackNumber": 1,
@@ -318,6 +366,97 @@
       "scan: id=0x81bd, lang=English (AC3), 3cc=eng ext=0",
       "scan: audio 0x80bd: ac3, rate=48000Hz, bitrate=448000 English (AC3, 5.1 ch, 448 kbps)",
       "scan: audio 0x81bd: ac3, rate=48000Hz, bitrate=192000 English (AC3, 2.0 ch, Dolby Surround, 192 kbps)"
+    ]
+  },
+  "spider-verse": {
+    "titles": [
+      {
+        "Index": 1,
+        "Type": 1,
+        "Geometry": {
+          "Height": 2160,
+          "PAR": {
+            "Den": 1,
+            "Num": 1
+          },
+          "Width": 3840
+        },
+        "AudioList": [
+          {
+            "BitRate": 640000,
+            "ChannelCount": 6,
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "Description": "English (AC3, 5.1 ch, 640 kbps)",
+            "LanguageCode": "eng",
+            "TrackNumber": 1
+          },
+          {
+            "BitRate": 1,
+            "ChannelCount": 8,
+            "Codec": 33554432,
+            "CodecName": "truehd",
+            "Description": "English (Dolby TrueHD + Dolby Atmos, 7.1 ch)",
+            "LanguageCode": "eng",
+            "TrackNumber": 2
+          },
+          {
+            "BitRate": 448000,
+            "ChannelCount": 6,
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "Description": "English (AC3, 5.1 ch, 448 kbps)",
+            "LanguageCode": "eng",
+            "TrackNumber": 3
+          },
+          {
+            "BitRate": 448000,
+            "ChannelCount": 6,
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "Description": "Francais (AC3, 5.1 ch, 448 kbps)",
+            "LanguageCode": "fra",
+            "TrackNumber": 4
+          },
+          {
+            "BitRate": 448000,
+            "ChannelCount": 6,
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "Description": "Francais (AC3, 5.1 ch, 448 kbps)",
+            "LanguageCode": "fra",
+            "TrackNumber": 5
+          },
+          {
+            "BitRate": 448000,
+            "ChannelCount": 6,
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "Description": "español (AC3, 5.1 ch, 448 kbps)",
+            "LanguageCode": "spa",
+            "TrackNumber": 6
+          },
+          {
+            "BitRate": 192000,
+            "ChannelCount": 2,
+            "Codec": 2048,
+            "CodecName": "ac3",
+            "Description": "English (AC3, 2.0 ch, Dolby Surround, 192 kbps)",
+            "LanguageCode": "eng",
+            "TrackNumber": 7
+          }
+        ]
+      }
+    ],
+    "log": [
+      "bd: scanning title 1",
+      "bd: audio id=0x761100, lang=English (AC3), 3cc=eng",
+      "bd: audio id=0x721100, lang=English (TrueHD), 3cc=eng",
+      "bd: audio id=0x1101, lang=English (AC3), 3cc=eng",
+      "bd: audio id=0x1102, lang=Francais (AC3), 3cc=fra",
+      "bd: audio id=0x1103, lang=Francais (AC3), 3cc=fra",
+      "bd: audio id=0x1104, lang=español (AC3), 3cc=spa",
+      "bd: audio id=0x1105, lang=English (AC3), 3cc=eng"
     ]
   }
 }

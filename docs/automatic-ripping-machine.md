@@ -486,7 +486,7 @@ kubectl exec -n automatic-ripping-machine deploy/automatic-ripping-machine -- \
   sh -c 'grep Cpus_allowed_list /proc/$(pgrep -o HandBrakeCLI)/status'
 ```
 
-The load averages near 9 through an encode, with peaks to 19 against `NodeSystemSaturation`'s threshold of 12 on six CPUs, so the alert can go pending, or fire, on the transcode alone. Whether anything else is suffering shows in the other containers' CPU wait.
+Load per CPU averages 1.6 through a 1080p encode at level 3 and 3.8 at level 6, where the chart's load-average alert, `NodeSystemSaturation`, fires at 2; it is disabled for that reason. The `cpu-contention` rules ask instead whether anything other than ARM's namespace waits for a CPU: any container over a quarter of 15 minutes, or a whole node, outside worker-1's encodes. At level 6 the worst other container on worker-1 waits 6% of the time.
 
 `MAINFEATURE: false` means all tracks above the minimum length are transcoded, not just the longest. This is necessary for TV show discs where multiple episodes need to be extracted.
 
