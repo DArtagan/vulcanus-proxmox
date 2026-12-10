@@ -259,6 +259,24 @@ DOWNTON_ITEM = {
 }
 
 
+COWBOY_BEBOP_HASH = "79AD87C22F671FCD4262351E63CACCD6"
+COWBOY_BEBOP_ITEM = {
+    "title": "Cowboy Bebop",
+    "year": 1998,
+    "type": "Series",
+    "externalids": {"imdb": "tt0213338"},
+}
+POSTER = "https://m.media-amazon.com/images/M/cowboy-bebop.jpg"
+
+
+def details(
+    title: str, year: str, kind: str, imdb_id: str, poster: str = POSTER
+) -> tuple[dict, dict]:
+    """Return OMDb's lookup by IMDb id, as a request and its reply."""
+    reply = {**result(title, year, kind, imdb_id), "Poster": poster}
+    return {"i": imdb_id}, {**reply, "Response": "True"}
+
+
 class TheDiscDB(unittest.TestCase):
     def test_a_season_disc_is_its_series_by_content_hash(self) -> None:
         arm = Arm(
@@ -266,8 +284,66 @@ class TheDiscDB(unittest.TestCase):
         )
         job = arm.bluray("DOWNTON_ABBEY_SEASON_2_D2")
         self.assertEqual(named(job), ("tt1606375", "series", "Downton-Abbey"))
-        self.assertEqual(job.year, "2010")
-        self.assertEqual(arm.requests, [])
+        # OMDb is asked only by the IMDb id TheDiscDB gave, never searched.
+        self.assertEqual(arm.requests, [{"i": "tt1606375"}])
+
+    def test_omdb_gives_the_name_and_poster_a_search_would(self) -> None:
+        # Job 115, Cowboy Bebop disc 4: TheDiscDB gives 1998 and no artwork,
+        # OMDb the years the show ran and its poster, as picked in ARM's UI.
+        arm = Arm(
+            self,
+            details("Cowboy Bebop", "1998-1999", "series", "tt0213338"),
+            content_hash=COWBOY_BEBOP_HASH,
+            discdb={COWBOY_BEBOP_HASH: [COWBOY_BEBOP_ITEM]},
+        )
+        job = arm.bluray("Cowboy_Bebop_D4")
+        self.assertEqual(named(job), ("tt0213338", "series", "Cowboy-Bebop"))
+        self.assertEqual(job.year, "1998\N{EN DASH}1999")
+        self.assertEqual(job.poster_url, POSTER)
+
+    def test_the_type_stays_thediscdbs(self) -> None:
+        arm = Arm(
+            self,
+            details("Cowboy Bebop", "1998-1999", "movie", "tt0213338"),
+            content_hash=COWBOY_BEBOP_HASH,
+            discdb={COWBOY_BEBOP_HASH: [COWBOY_BEBOP_ITEM]},
+        )
+        self.assertEqual(arm.bluray("Cowboy_Bebop_D4").video_type, "series")
+
+    def test_without_omdb_thediscdbs_name_stands(self) -> None:
+        # OMDb not knowing the id, and answering for another id.
+        other = details("Other", "1999", "series", "tt0000001")
+        for omdb in ([], [({"i": "tt0213338"}, other[1])]):
+            with self.subTest(omdb=omdb):
+                arm = Arm(
+                    self,
+                    *omdb,
+                    content_hash=COWBOY_BEBOP_HASH,
+                    discdb={COWBOY_BEBOP_HASH: [COWBOY_BEBOP_ITEM]},
+                )
+                job = arm.bluray("Cowboy_Bebop_D4")
+                self.assertEqual(named(job), ("tt0213338", "series", "Cowboy-Bebop"))
+                self.assertEqual((job.year, job.poster_url), ("1998", None))
+
+    def test_an_unreachable_omdb_leaves_thediscdbs_name(self) -> None:
+        arm = Arm(
+            self,
+            content_hash=COWBOY_BEBOP_HASH,
+            discdb={COWBOY_BEBOP_HASH: [COWBOY_BEBOP_ITEM]},
+        )
+        arm.ns["_arm_omdb"] = lambda _params: (_ for _ in ()).throw(OSError("down"))
+        job = arm.bluray("Cowboy_Bebop_D4")
+        self.assertEqual(named(job), ("tt0213338", "series", "Cowboy-Bebop"))
+        self.assertEqual(job.year, "1998")
+
+    def test_a_poster_omdb_lacks_is_none(self) -> None:
+        arm = Arm(
+            self,
+            details("Cowboy Bebop", "1998-1999", "series", "tt0213338", poster="N/A"),
+            content_hash=COWBOY_BEBOP_HASH,
+            discdb={COWBOY_BEBOP_HASH: [COWBOY_BEBOP_ITEM]},
+        )
+        self.assertIsNone(arm.bluray("Cowboy_Bebop_D4").poster_url)
 
     def test_a_record_without_an_imdb_id_still_names_the_disc(self) -> None:
         content_hash = "16E714FEED2D2FF86423EB4437CE618C"
@@ -276,6 +352,8 @@ class TheDiscDB(unittest.TestCase):
         arm = Arm(self, content_hash=content_hash, discdb={content_hash: [item]})
         job = arm.bluray("CASINO_ROYALE", ("CASINO-ROYALE", ""))
         self.assertEqual(named(job), ("", "movie", "Casino-Royale"))
+        # With no id to look up, OMDb isn't asked.
+        self.assertEqual(arm.requests, [])
 
     def test_records_naming_two_items_fall_through(self) -> None:
         other = {**DOWNTON_ITEM, "title": "Downton Abbey: A New Era", "type": "Movie"}

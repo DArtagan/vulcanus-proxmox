@@ -48,7 +48,8 @@ _ARM_LSDVD_FREE_TEXT = _arm_re.compile(
 _ARM_FRAME = (64, 36)
 # Frames this alike are one picture. A piece of a clip whose frames all match
 # its first is a still card, like the anti-ripping warning a disc splices into
-# a decoy playlist, or black padding.
+# a decoy playlist. A title card fading in and out of black is not: its middle
+# frames differ from its first by more than this.
 _ARM_STILL = 0.01
 
 
@@ -97,14 +98,10 @@ def _arm_duplicate_titles(srcpath: str, job: "Job") -> dict[int, str]:
         }
         # A whole and two parts, or nothing to compare.
         if len(remaining) > _ARM_MIN_PARTS:
-            repeats, wholes = _arm_duplicates(
-                remaining,
-                series=series,
-                labels=labels,
-                still=_arm_stills(bluray),
-            )
+            repeats, wholes = _arm_duplicates(remaining, series=series, labels=labels)
             skip.update(repeats)
         skip.update(_arm_short(titles, tracks, skip, labels))
+        skip, orders = _arm_settle(skip, orders)
     except Exception as error:  # noqa: BLE001
         # Skipping is an economy. Whatever it trips on costs encoding time,
         # never the job.
@@ -121,6 +118,41 @@ def _arm_duplicate_titles(srcpath: str, job: "Job") -> dict[int, str]:
     _arm_record_scan(job, titles, skip, wholes, orders)
     _arm_notify(job, titles, skip, wholes, orders)
     return skip
+
+
+def _arm_settle(
+    skip: dict[int, str], orders: list[dict]
+) -> tuple[dict[int, str], list[dict]]:
+    """Point each skipped title past a title that is skipped in turn.
+
+    A title kept among copies (`_arm_orders`) can then be skipped as another
+    version of a whole's named part (`_arm_versions`). The copies it played
+    for are pointed on to the part that plays it, so the record's
+    `played_by` names a title transcoded, and its choice is dropped from
+    `orders`, whose notification would say it is transcoded. A title skipped
+    with no `played_by`, a whole played by its parts, ends the chain there,
+    and its choice stands: its parts are what is transcoded of it.
+    """
+    settled = {}
+    for number, reason in skip.items():
+        played_by, seen = getattr(reason, "played_by", None), {number}
+        while played_by in skip and played_by not in seen:
+            seen.add(played_by)
+            onward = getattr(skip[played_by], "played_by", None)
+            if onward is None:
+                break
+            played_by = onward
+        settled[number] = (
+            _ArmSkip(str(reason), played_by)
+            if played_by != getattr(reason, "played_by", None)
+            else reason
+        )
+    kept = [
+        order
+        for order in orders
+        if getattr(settled.get(order["title"]), "played_by", None) is None
+    ]
+    return settled, kept
 
 
 def _arm_notify(
@@ -178,15 +210,14 @@ def _arm_orders(
 
     Playlist obfuscation offers an episode or a film as hundreds of playlists
     of its clips in different orders, only one of them in order. A disc also
-    offers one featurette as several playlists that differ only by black,
-    silent padding, which `_arm_same_content` groups as still pictures.
+    offers one featurette as several playlists that differ by a few seconds,
+    a title card or an end card, which read as different orders.
 
     The title kept is, in order of precedence:
 
-    - the one TheDiscDB labels, where it labels exactly one of the group. The
-      padded copies of a featurette read as different orders, and the copy
-      labelled is the one a play-all's parts must be for their labels to
-      decide it; of a shuffled episode, it is the copy a contributor played.
+    - the one TheDiscDB labels, where it labels exactly one of the group: the
+      copy its name belongs to; of a shuffled episode, the copy a contributor
+      played.
     - the first, when all play their clips in one order.
     - on a Blu-ray, the one whose joins match best (`_arm_mismatch`). A DVD's
       shuffles are left to `_arm_duplicates`, as reading its frames would mean
@@ -478,24 +509,25 @@ def _arm_duplicates(
     *,
     series: bool,
     labels: dict | None = None,
-    still: _arm_abc.Callable[[tuple], bool] | None = None,
 ) -> tuple[dict[int, str], list[dict]]:
     """Find wholes and their parts, and skip one side of each.
 
     A whole is a title that two or more others, its parts, play between
-    them, each part inside it and none overlapping another. Where TheDiscDB
-    labels the disc, its labels say which side to keep (`arm_keep_parts`).
-    Otherwise a series keeps the parts, since each episode is an item of its
-    own in the library, and a movie disc keeps the whole when its parts
-    follow one another with a chapter at each join: the encode has a keyframe
-    at every chapter, so the parts can be cut from it without re-encoding.
-    Parts that interleave, as with featurettes cut into a film, are kept
-    apart.
+    them, each part inside it and none overlapping another, together at
+    least 99% of it. Where TheDiscDB labels the disc, its labels say which
+    side to keep (`arm_keep_parts`). Otherwise a series keeps the parts,
+    since each episode is an item of its own in the library, and a movie disc
+    keeps the whole when its parts follow one another with a chapter at each
+    join: the encode has a keyframe at every chapter, so the parts can be cut
+    from it without re-encoding. Parts that interleave, as with featurettes
+    cut into a film, are kept apart.
 
-    With `still` (`_arm_stills`), what the parts leave of a whole counts as
-    played when every piece of it is a still picture. A featurette play-all
-    can open on a few seconds of black that no part plays, and without this
-    falls short of the 99% a whole must be played to be one.
+    The parts are looked for among the titles TheDiscDB labels first
+    (`_arm_named_parts`), then among all of them (`_arm_parts`). A disc can
+    offer each featurette of a play-all in several versions, one with its
+    title card, one with an end card; the longest are often the ones not
+    labelled, and taken as the parts they would leave the labels nothing to
+    say.
 
     Returns the titles skipped, each with its reason, and each whole found,
     with its parts and which side was kept.
@@ -505,28 +537,24 @@ def _arm_duplicates(
 
     wholes = []
     for whole in sorted(titles, key=lambda number: (-units[number], number)):
-        parts = _arm_parts(titles, units, whole)
+        named = _arm_named_parts(titles, units, whole, labels)
+        parts = named or _arm_parts(titles, units, whole)
         if len(parts) < _ARM_MIN_PARTS:
             continue
-        others = [titles[part]["segments"] for part in parts]
-        played = _arm_covered(titles[whole]["segments"], others)
-        if played >= _ARM_COVERED * units[whole] or (
-            still is not None
-            and played >= _ARM_PART_INSIDE * units[whole]
-            and all(
-                still(piece) for piece in _arm_own(titles[whole]["segments"], others)
-            )
-        ):
-            wholes.append(
-                _arm_whole(
-                    titles, whole, parts, series=series, labels=labels, still=still
-                )
-            )
+        played = _arm_covered(
+            titles[whole]["segments"], [titles[part]["segments"] for part in parts]
+        )
+        if played >= _ARM_COVERED * units[whole]:
+            found = _arm_whole(titles, whole, parts, series=series, labels=labels)
+            wholes.append(found | {"named": bool(named)})
 
     skip = _arm_whole_skips(titles, units, wholes)
+    for whole in wholes:
+        if whole["named"] and whole["title"] in skip:
+            skip.update(_arm_versions(titles, units, whole, skip))
     _arm_unskip(titles, units, skip)
     for whole in wholes:
-        del whole["keep_whole"]
+        del whole["keep_whole"], whole["named"]
         if whole["title"] in skip:
             whole["kept"] = "parts"
         elif all(part["title"] in skip for part in whole["parts"]):
@@ -544,12 +572,52 @@ def _arm_inside(
     return covered / units[part]
 
 
-def _arm_parts(
-    titles: dict[int, dict], units: dict[int, float], whole: int
+def _arm_named_parts(
+    titles: dict[int, dict],
+    units: dict[int, float],
+    whole: int,
+    labels: dict | None,
 ) -> list[int]:
-    # The titles inside `whole`, longest first, each overlapping none before it.
+    """Return the parts TheDiscDB names of a whole it leaves to them.
+
+    Where the whole is unlabelled or only "Play All" (`arm_names_parts`),
+    these are the titles inside it that TheDiscDB labels as worth keeping,
+    chosen as `_arm_parts` chooses, when together they play at least 99% of
+    it. Returns an empty list otherwise, for the parts to be found by
+    structure.
+    """
+    if not arm_names_parts(labels, titles[whole]):
+        return []
+    labelled = [
+        number
+        for number, title in titles.items()
+        if (label := arm_label(labels, title["source"])) is not None
+        and label[1] not in _ARM_UNWANTED
+    ]
+    parts = _arm_parts(titles, units, whole, labelled)
+    played = _arm_covered(
+        titles[whole]["segments"], [titles[part]["segments"] for part in parts]
+    )
+    if len(parts) < _ARM_MIN_PARTS or played < _ARM_COVERED * units[whole]:
+        return []
+    return parts
+
+
+def _arm_parts(
+    titles: dict[int, dict],
+    units: dict[int, float],
+    whole: int,
+    among: list[int] | None = None,
+) -> list[int]:
+    """Return the titles inside `whole`, longest first, none overlapping.
+
+    A title is inside when the whole plays at least 95% of it, and is taken
+    unless it overlaps a longer one already taken by 5% or more. With
+    `among`, only those titles are considered.
+    """
     parts = []
-    for part in sorted(titles, key=lambda number: (-units[number], number)):
+    candidates = titles if among is None else among
+    for part in sorted(candidates, key=lambda number: (-units[number], number)):
         # A part playing the whole is the whole again: taken as a part, it
         # would overlap every real one and leave the whole with none.
         if (
@@ -567,21 +635,19 @@ def _arm_parts(
     return parts
 
 
-def _arm_whole(  # noqa: PLR0913 - the decision's inputs, keyword-only
+def _arm_whole(
     titles: dict[int, dict],
     whole: int,
     parts: list[int],
     *,
     series: bool,
     labels: dict | None = None,
-    still: _arm_abc.Callable[[tuple], bool] | None = None,
 ) -> dict:
     """Describe a whole: where each part starts, and which side to keep.
 
     Returns the whole's number, its parts each with the second of the whole
     it starts at, whether the parts interleave, and `keep_whole`, decided by
     TheDiscDB's labels where they say and otherwise by `_arm_keep_whole`.
-    `still` is passed to `_arm_joined`.
     """
 
     def place(part: int) -> tuple:
@@ -598,7 +664,8 @@ def _arm_whole(  # noqa: PLR0913 - the decision's inputs, keyword-only
         for earlier, later in _arm_itertools.pairwise(spans)
     )
     joined = all(
-        _arm_joined(titles[whole], start, still) for (start, _), _ in spans[1:]
+        any(abs(chapter - start) <= _ARM_JOIN for chapter in titles[whole]["chapters"])
+        for (start, _), _ in spans[1:]
     )
     return {
         "title": whole,
@@ -617,52 +684,6 @@ def _arm_whole(  # noqa: PLR0913 - the decision's inputs, keyword-only
             joined=joined,
         ),
     }
-
-
-def _arm_joined(
-    whole: dict, start: float, still: _arm_abc.Callable[[tuple], bool] | None
-) -> bool:
-    """Return whether a part starting at `start` begins at a chapter of `whole`.
-
-    It does when a chapter is within a second of `start`, or, with `still`,
-    when everything the whole plays from an earlier chapter up to `start` is
-    a still picture: a featurette's black lead-in that the play-all has and
-    the part doesn't, so the part is found starting after its chapter.
-    """
-    for chapter in whole["chapters"]:
-        if abs(chapter - start) <= _ARM_JOIN:
-            return True
-        if still is not None and chapter < start:
-            gap = _arm_between(whole["segments"], chapter, start)
-            if gap and all(still(piece) for piece in gap):
-                return True
-    return False
-
-
-def _arm_between(segments: list[tuple], begin: float, end: float) -> list[tuple]:
-    """Return what a title plays between two points of its playback.
-
-    `segments` is the title's, each (source, start, end, seconds): a stretch
-    of a clip or title set, in its own units, and how long it plays. `begin`
-    and `end` are seconds from the title's start. Returns the stretches
-    played between them, in the same form, each segment cut to the part that
-    falls inside, so that `_arm_still` can be asked about each.
-    """
-    pieces, elapsed = [], 0.0
-    for source, start, stop, seconds in segments:
-        rate = (stop - start) / seconds if seconds else 0.0
-        low, high = max(begin, elapsed), min(end, elapsed + seconds)
-        if high > low:
-            pieces.append(
-                (
-                    source,
-                    start + round((low - elapsed) * rate),
-                    start + round((high - elapsed) * rate),
-                    high - low,
-                )
-            )
-        elapsed += seconds
-    return pieces
 
 
 def _arm_keep_whole(
@@ -691,7 +712,10 @@ def _arm_keep_whole(
 def _arm_whole_skips(
     titles: dict[int, dict], units: dict[int, float], wholes: list[dict]
 ) -> dict[int, str]:
-    # A whole kept skips the titles it plays; otherwise the whole is skipped.
+    """Skip one side of each whole.
+
+    A whole kept skips the titles it plays; otherwise the whole is skipped.
+    """
     skip = {}
     for whole in wholes:
         number = whole["title"]
@@ -712,6 +736,33 @@ def _arm_whole_skips(
             parts = ", ".join(str(part["title"]) for part in whole["parts"])
             skip[number] = f"plays titles {parts} in turn"
     return skip
+
+
+def _arm_versions(
+    titles: dict[int, dict],
+    units: dict[int, float],
+    whole: dict,
+    skip: dict[int, str],
+) -> dict[int, str]:
+    """Return the titles that one of a whole's parts plays, to skip.
+
+    A disc can offer each featurette of a play-all in more than one version:
+    alone, after its title card, before an end card. Where the parts are
+    kept, a version none of them is would be transcoded too, the featurette
+    twice. Skipped is a title, not yet skipped and not a part, that a part
+    plays at least 99% of, the share any skip leaves; `_arm_unskip` then
+    holds it to that as it holds every other.
+    """
+    parts = [part["title"] for part in whole["parts"]]
+    versions = {}
+    for other in titles:
+        if other in skip or other in parts:
+            continue
+        for part in parts:
+            if _arm_inside(titles, units, other, part) >= _ARM_COVERED:
+                versions[other] = _ArmSkip(f"is played by title {part}", part)
+                break
+    return versions
 
 
 def _arm_unskip(

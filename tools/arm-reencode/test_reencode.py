@@ -555,6 +555,50 @@ class Blockers(unittest.TestCase):
         )
 
 
+class ContentHash(unittest.TestCase):
+    """A record without the disc's content hash gets it from the backup."""
+
+    HASH = "6586016A6669180E10B1667F1F636F18"
+    BLURAY: ClassVar[dict] = {
+        "folder": "/root/video/raw/Downton-Abbey",
+        "form": "bluray-backup",
+        "titles": [],
+    }
+
+    def arm(self) -> mock.Mock:
+        arm = mock.Mock()
+        arm.utils._arm_content_hash.return_value = self.HASH  # noqa: SLF001
+        return arm
+
+    def test_a_bluray_backup_is_hashed_by_arms_code(self) -> None:
+        arm = self.arm()
+        self.assertEqual(reencode.content_hash(arm, self.BLURAY), self.HASH)
+        arm.utils._arm_content_hash.assert_called_once_with(  # noqa: SLF001
+            "/root/video/raw/Downton-Abbey"
+        )
+
+    def test_a_recorded_hash_is_kept_and_nothing_read(self) -> None:
+        arm = self.arm()
+        record = {**self.BLURAY, "thediscdb_content_hash": "0" * 32}
+        self.assertEqual(reencode.content_hash(arm, record), "0" * 32)
+        arm.utils._arm_content_hash.assert_not_called()  # noqa: SLF001
+
+    def test_a_dvd_image_is_not_opened(self) -> None:
+        arm = self.arm()
+        self.assertIsNone(reencode.content_hash(arm, Record.DVD))
+        arm.utils._arm_content_hash.assert_not_called()  # noqa: SLF001
+
+    def test_the_run_starts_from_a_record_holding_it(self) -> None:
+        state = {"saved": {"record": self.BLURAY}, "content_hash": self.HASH}
+        fresh = reencode.fresh_record(state)
+        self.assertEqual(fresh["thediscdb_content_hash"], self.HASH)
+        self.assertNotIn("thediscdb_content_hash", self.BLURAY)
+
+    def test_a_run_planned_before_it_was_read_starts_as_before(self) -> None:
+        fresh = reencode.fresh_record({"saved": {"record": self.BLURAY}})
+        self.assertNotIn("thediscdb_content_hash", fresh)
+
+
 class Encopts(unittest.TestCase):
     """--encopts replaces the preset's SVT-AV1 options in the job's HB_ARGS."""
 
@@ -569,6 +613,7 @@ class Encopts(unittest.TestCase):
             mock.patch.object(reencode, "record_of", return_value=record),
             mock.patch.object(reencode, "blockers", return_value=[]),
             mock.patch.object(reencode, "config_columns", return_value=[]),
+            mock.patch.object(reencode, "content_hash", return_value=None),
         ):
             steps, _ = reencode.plan(arm, job, encopts)
         return steps

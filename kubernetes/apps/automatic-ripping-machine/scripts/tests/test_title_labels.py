@@ -17,6 +17,7 @@ import json
 import logging
 import types
 import unittest
+from types import MappingProxyType
 
 from test_duplicate_titles import back_to_back, load, title
 from test_source_patches import load_script
@@ -265,94 +266,108 @@ class Short(unittest.TestCase):
         self.assertTrue(self.ns["arm_too_short"](labels, {"disc_title": 3}, 151))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FeaturettePlayAll(unittest.TestCase):
     """Job 79's featurettes, as its playlists play them, to the second.
 
-    Each featurette is offered three ways: alone (01223, 01224), with a black,
-    silent end card (01227, 01228, which TheDiscDB labels), and with a black
-    lead-in (01235, 01236). Their play-all, 01226, opens on 3.2 s of black and
-    puts 2.7 s of black before the second. Measured from the disc's clips:
-    00347, 00348 and 00351 are black and silent throughout.
+    Each featurette is offered three ways: alone (01223, 01224), with the
+    copyright card (01227, 01228, which TheDiscDB labels), and with its own
+    title card (01235; 01236, the copyright card too). Their play-all, 01226,
+    plays both title cards, both featurettes and the copyright card once, at
+    its end. The cards are text fading in and out of black, so they are moving
+    pictures, as `_arm_still` reads them.
     """
 
-    BLACK = frozenset({"00347", "00348", "00351"})
+    LABELS = MappingProxyType(
+        {
+            "01226": ("Play All", "Extra"),
+            "01227": ("Upstairs Cast", "Featurette"),
+            "01228": ("Downstairs Cast", "Featurette"),
+        }
+    )
 
     def setUp(self) -> None:
         self.ns = load(self)
-        self.ns["_arm_still"] = lambda _src, piece, _cache: piece[0] in self.BLACK
+        self.ns["_arm_still"] = lambda _src, _piece, _cache: False
         self.ns["_arm_mismatch"] = self.unreadable
         logging.disable(logging.CRITICAL)
         self.addCleanup(logging.disable, logging.NOTSET)
-        intro, upstairs = ("00347", 0, 3), ("00349", 0, 442)
-        gap, downstairs, card = ("00348", 0, 3), ("00350", 0, 562), ("00351", 0, 5)
+        self.titles = self.disc(upstairs_card=3)
+
+    @staticmethod
+    def disc(upstairs_card: int) -> dict:
+        up_card, upstairs = ("00347", 0, upstairs_card), ("00349", 0, 442)
+        down_card, downstairs = ("00348", 0, 3), ("00350", 0, 562)
+        copyright_card = ("00351", 0, 5)
         playlists = {
             72: ("01223", [upstairs]),
             73: ("01224", [downstairs]),
-            75: ("01226", [intro, upstairs, gap, downstairs, card]),
-            76: ("01227", [upstairs, card]),
-            77: ("01228", [downstairs, card]),
-            84: ("01235", [intro, upstairs]),
-            85: ("01236", [gap, downstairs, card]),
+            75: (
+                "01226",
+                [up_card, upstairs, down_card, downstairs, copyright_card],
+            ),
+            76: ("01227", [upstairs, copyright_card]),
+            77: ("01228", [downstairs, copyright_card]),
+            84: ("01235", [up_card, upstairs]),
+            85: ("01236", [down_card, downstairs, copyright_card]),
         }
-        self.titles = {}
+        titles = {}
         for number, (playlist, segments) in playlists.items():
             made = title(*segments, playlist=f"{playlist}.mpls")
             if playlist == "01226":
-                # A chapter at the play-all's start, and at the second's gap.
-                made["chapters"] = [0.0, 445.0]
-            self.titles[number] = made
+                # Chapters at the play-all's start and at the second card.
+                made["chapters"] = [0.0, float(upstairs_card + 442)]
+            titles[number] = made
+        return titles
 
     @staticmethod
     def unreadable(*_: object, **__: object) -> float:
         raise ValueError
 
-    def kept(self, labels: dict | None) -> tuple[list[str], list]:
-        skip, _ = self.ns["_arm_orders"]("/raw", self.titles, labels)
+    def decide(self, labels: dict | None) -> tuple[dict, list]:
+        skip, self.orders = self.ns["_arm_orders"]("/raw", self.titles, labels)
         remaining = {n: t for n, t in self.titles.items() if n not in skip}
         repeats, wholes = self.ns["_arm_duplicates"](
-            remaining,
-            series=False,
-            labels=labels,
-            still=self.ns["_arm_stills"]("/raw"),
+            remaining, series=False, labels=labels
         )
         skip.update(repeats)
+        skip, self.orders = self.ns["_arm_settle"](skip, self.orders)
+        return skip, wholes
+
+    def kept(self, skip: dict) -> list[str]:
         playlist = {n: t["source"]["playlist"][:5] for n, t in self.titles.items()}
-        return sorted(playlist[n] for n in self.titles if n not in skip), wholes
+        return sorted(playlist[n] for n in self.titles if n not in skip)
 
-    def test_named_by_thediscdb_the_two_featurettes_are_kept(self) -> None:
-        labels = labelled(
-            **{
-                "01226": ("Play All", "Extra"),
-                "01227": ("Upstairs Cast", "Featurette"),
-                "01228": ("Downstairs Cast", "Featurette"),
-            }
+    def test_the_featurettes_thediscdb_names_are_kept(self) -> None:
+        skip, wholes = self.decide(labelled(**self.LABELS))
+        self.assertEqual(self.kept(skip), ["01227", "01228"])
+        self.assertEqual(
+            (wholes[0]["kept"], [part["title"] for part in wholes[0]["parts"]]),
+            ("parts", [76, 77]),
         )
-        kept, wholes = self.kept(labels)
-        self.assertEqual(kept, ["01227", "01228"])
-        self.assertEqual(wholes[0]["kept"], "parts")
 
-    def test_unknown_the_play_all_is_kept_whole_and_its_black_lead_ins_too(
-        self,
-    ) -> None:
-        # ARM's own rule: a movie disc's whole, its parts joined at chapters,
-        # once the black before a part is taken as no content.
-        kept, wholes = self.kept(None)
-        self.assertEqual(kept, ["01226"])
+    def test_each_other_version_is_played_by_a_featurette_kept(self) -> None:
+        skip, _ = self.decide(labelled(**self.LABELS))
+        played_by = {n: getattr(skip[n], "played_by", None) for n in (72, 73, 84, 85)}
+        self.assertEqual(played_by, {72: 76, 73: 77, 84: 76, 85: 77})
+        # No choice among copies names a title not transcoded, as its
+        # notification would say it is.
+        self.assertEqual([o["title"] for o in self.orders if o["title"] in skip], [])
+
+    def test_unknown_the_play_all_is_kept_whole(self) -> None:
+        skip, wholes = self.decide(None)
+        self.assertEqual(self.kept(skip), ["01226"])
         self.assertEqual(wholes[0]["kept"], "whole")
 
-    def test_padding_that_moves_is_content_and_nothing_is_lost(self) -> None:
-        # Taken for pictures, the padding is something only some titles play,
-        # so whatever is kept, every clip is still played by a title kept.
-        self.ns["_arm_still"] = lambda _src, _piece, _cache: False
-        kept, _ = self.kept(None)
-        clips = {
-            segment[0]
-            for t in self.titles.values()
-            if t["source"]["playlist"][:5] in kept
-            for segment in t["segments"]
-        }
-        self.assertEqual(clips, {"00347", "00348", "00349", "00350", "00351"})
+    def test_named_parts_leaving_out_more_than_one_percent_keep_the_whole(
+        self,
+    ) -> None:
+        # A 30 s title card the labelled featurettes don't play is 3% of the
+        # play-all: the labels never cost more than the 1% any skip may.
+        self.titles = self.disc(upstairs_card=30)
+        skip, wholes = self.decide(labelled(**self.LABELS))
+        self.assertEqual(self.kept(skip), ["01226"])
+        self.assertEqual(wholes[0]["kept"], "whole")
+
+
+if __name__ == "__main__":
+    unittest.main()

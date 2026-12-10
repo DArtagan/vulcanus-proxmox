@@ -27,6 +27,7 @@ functions call; the `_arm_` ones are this module's own.
 
 import ast as _arm_ast
 import datetime as _arm_datetime
+import http.client as _arm_http
 import json as _arm_json
 import re as _arm_re
 import urllib.parse as _arm_urlparse
@@ -413,15 +414,46 @@ def _arm_from_thediscdb(job: "Job") -> bool:
         logging.info("TheDiscDB names no one item for %s", content_hash)
         return False
     logging.info("TheDiscDB names the disc by its content hash %s", content_hash)
+    details = _arm_omdb_details(item["imdb_id"])
     _arm_name(
         job,
-        item["title"],
-        item["year"],
+        details.get("title") or item["title"],
+        details.get("year") or item["year"],
         item["type"],
         imdb_id=item["imdb_id"],
-        poster_url=None,
+        poster_url=details.get("poster_url"),
     )
     return True
+
+
+def _arm_omdb_details(imdb_id: str) -> dict:
+    """Return OMDb's title, year and poster for an IMDb id TheDiscDB gave.
+
+    TheDiscDB gives a series only the year it began and no artwork, where
+    OMDb gives the years it ran ("1998-1999") and the poster ARM's UI shows:
+    the name and artwork a title picked in ARM's search would have. The type
+    stays TheDiscDB's, which knows the pressing. Returns only what OMDb
+    answered; an empty dict, for the caller to keep TheDiscDB's, when there
+    is no IMDb id, OMDb can't be asked, or it doesn't know the id.
+    """
+    if not imdb_id:
+        return {}
+    try:
+        reply = _arm_omdb({"i": imdb_id})
+    except (OSError, _arm_http.HTTPException, ValueError) as error:
+        # Unreachable, timed out, an HTTP error status (URLError and HTTPError
+        # are OSErrors), a connection cut mid-reply, or a body that isn't JSON.
+        logging.warning("OMDb could not be asked about %s: %r", imdb_id, error)
+        return {}
+    if reply.get("Response") != "True" or reply.get("imdbID") != imdb_id:
+        logging.info("OMDb doesn't know %s: %s", imdb_id, reply.get("Error"))
+        return {}
+    poster = reply.get("Poster")
+    return {
+        "title": reply.get("Title"),
+        "year": reply.get("Year"),
+        "poster_url": poster if poster and poster != "N/A" else None,
+    }
 
 
 def _arm_thediscdb_item(content_hash: str) -> dict | None:
