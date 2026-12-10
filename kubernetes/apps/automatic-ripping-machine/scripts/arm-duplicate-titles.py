@@ -390,7 +390,7 @@ def _arm_frame(srcpath: str, clip: str, time: int, cache: dict, *, last: bool) -
     key = (clip, time, last)
     if key not in cache:
         stream = os.path.join(srcpath, "BDMV", "STREAM", f"{clip}.m2ts")
-        at = (time - _arm_clip_start(srcpath, clip, cache)) / _ARM_BD_TICK
+        at = (time - _arm_clip_span(srcpath, clip, cache)[0]) / _ARM_BD_TICK
         window = (
             ["-ss", f"{max(at - 1, 0):.3f}", "-t", f"{min(at, 1):.3f}"]
             if last
@@ -452,12 +452,6 @@ def _arm_still(srcpath: str, piece: tuple, cache: dict) -> bool:
             )
             cache[key] = False
     return cache[key]
-
-
-def _arm_clip_start(srcpath: str, clip: str, cache: dict) -> int:
-    # When a clip's first frame is presented, which its play items' times count
-    # from.
-    return _arm_clip_span(srcpath, clip, cache)[0]
 
 
 def _arm_clip_span(srcpath: str, clip: str, cache: dict) -> tuple[int, int]:
