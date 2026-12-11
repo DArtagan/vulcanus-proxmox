@@ -389,7 +389,7 @@ the fileserver's Samba writes whatever its charset ([`todos/smb-charset-utf8.md`
 come from edits to ARM's own source. `scripts/arm-source-patches.py` applies them at
 container start. Each edit is skipped, and logged as `source-patches: cannot
 apply` in `arm.log`, if an ARM update moves the text it replaces. After an image
-bump, check that log for twenty-two `applied` lines. An image whose HandBrake
+bump, check that log for twenty-five `applied` lines. An image whose HandBrake
 isn't the one the preset was last reviewed against says so at start, in
 `arm.log` and by Pushover; the review is
 [handbrake-preset.md](handbrake-preset.md)'s *When ARM's image brings a new
@@ -421,7 +421,9 @@ Both directories live on the SMB share (`//192.168.0.105/media/video/import/auto
 
 ### Title identification gate
 
-`MANUAL_WAIT: true` with `MANUAL_WAIT_TIME: 600` holds each job for ten minutes after identification, so a wrong title can be corrected in the ARM web UI (`arm.immortalkeep.com`). The job then proceeds with whatever title it has. A title set later, at any point before post-processing, still renames the output, so the real correction window runs to the end of the transcode. The type matters most, and is best corrected before the transcode starts: a movie disc keeps its play-all and skips its parts (*Titles that repeat other titles*), so a season disc filed as a movie becomes one long file rather than its episodes.
+`MANUAL_WAIT: true` with `MANUAL_WAIT_TIME: 600` holds each job for ten minutes after identification, so a wrong title can be corrected in the ARM web UI (`arm.immortalkeep.com`). The job then proceeds with whatever title it has. A title set later, at any point before post-processing, still renames the output, so the real correction window runs to the end of the transcode. The type matters most, and is best corrected before the transcode starts: a movie disc keeps its play-all and skips its parts (*Titles that repeat other titles*), so a season disc filed as a movie becomes one long file rather than its episodes. A type corrected after the window renames the completed folder but leaves it under the `movies/` or `tv/` chosen when the rip started.
+
+A completed folder renamed for a corrected title takes the job's `stage` timestamp when the name is taken, as the folder chosen at the start does (the `completed-folder-unique` edit). Upstream ARM builds the renamed folder without that check, so two discs corrected to one series shared a folder. A move onto a file already there then fails the job (`move-refused-fails`), where upstream logged it and carried on, leaving the transcode in `transcode/` and the job's record naming another job's file.
 
 Identification names a disc only from what is known of it, and otherwise leaves it unnamed: a wrong name costs more than none, since an unnamed disc waits in that window under its own label while a wrong one files on as though right. Each source is asked only if the one before named nothing:
 
