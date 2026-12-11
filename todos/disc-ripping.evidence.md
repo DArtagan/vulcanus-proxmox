@@ -4068,3 +4068,40 @@ with `HOME=/root` runs and offers 2.1.0. D15 again, through the one way to
 start a job the wrapper's export does not cover; `armui.sh` now exports
 `HOME=/root` too. **To verify after the deploy:** a manual start from the UI
 logs no `MSG:5021`, and its `makemkvcon` runs registered.
+
+### 2026-12-11 — *Cowboy Bebop* D4 on its third try, `lp=6` in a real job, and `tofu plan`
+
+**Job 115, 2026-12-10, `fail`.** Started by closing the tray from vulcanus at
+Will's direction (`eject -t /dev/sr0`, 05:09 UTC): the wrapper's normal path,
+the drive held by no stale job, and MakeMKV registered (LibreDrive mode, the
+backup begun 05:19). From 05:23 to 05:28 the kernel logged 16 `L-EC
+uncorrectable` reads at 8 sectors, three of them, 85235456, 85242880 and
+85243392, exactly job 112's, the rest within 50,000 of job 112's cluster near
+84.87 M. MakeMKV failed on `00019.m2ts` at 05:26 and ARM ended the job at
+05:58. Left at Will's direction; its 1.4 GB partial `raw/Cowboy-Bebop` stays,
+as does job 112's `raw/Perfect-Cowboy_179653782593`.
+
+**Job 116, 2026-12-11, `success`.** The same disc, a third time: no `MSG:2003`,
+the backup checked complete, sizes and hashes passed, six titles transcoded.
+
+> **Wrong — corrected 2026-12-11.** After job 115 this was called damage in
+> the data layer that cleaning cannot fix. Job 116 read the whole disc. The
+> same sectors failing twice is still a marginal region, not the drive, but
+> it is readable on some passes.
+
+**`lp=6` in a real job.** Job 116 was the first ARM job on the `lp=6`
+preset: HandBrake's `+ options:` line began `lp=6` on all six titles, at
+10.5–13.2 fps. ARM's container peaked at 4.88 cores; the worst wait of any
+other container on worker-1 over the transcode was 4.3%. No `cpu-contention`
+alert fired in the two days to 2026-12-11 20:00. `RipperRestarted` fired after
+each deploy and pod start (12-10 03:08, 07:36, 17:11; 12-11 19:40), as its
+hour after a start is designed to.
+
+**`tofu plan`**, from the main checkout, 2026-12-11. In full it stops on
+`401 Bad credentials` from the GitHub provider's `data.github_repository`,
+having refreshed `talos_worker_1`, and would replace
+`local_sensitive_file.kubeconfig`, its content changed. Targeted at
+`module.talos_worker_1`: "No changes. Your infrastructure matches the
+configuration." So the VM's 24 GiB, set by `qm set` on 2026-12-08, matches
+`terraform/main.tf`. The GitHub token and the kubeconfig are outside this
+spec.
