@@ -1367,7 +1367,7 @@ data:
                 "VideoHWDecode": 0,
                 "VideoLevel": "auto",
                 "VideoMultiPass": false,
-                "VideoOptionExtra": "lp=3:enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s",
+                "VideoOptionExtra": "lp=6:enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s",
                 "VideoPasshtruHDRDynamicMetadata": "all",
                 "VideoPreset": "4",
                 "VideoProfile": "auto",

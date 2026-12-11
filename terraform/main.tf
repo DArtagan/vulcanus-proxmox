@@ -373,11 +373,11 @@ module "talos_worker_1" {
   hostname = "piraeus-worker-1"
   vmid = 911
   target_node = var.proxmox_host_node
-  # Sized for HandBrake rather than for the node's baseline. SVT-AV1 at 1080p
-  # 10-bit reaches ~3 GiB resident, and Talos reserves enough that an 8192 VM
-  # leaves only 5.26 GiB allocatable — so the node's OOM controller kills whole
-  # pod cgroups before a 4 GiB container limit is ever reached.
-  memory = 16384
+  # Sized for HandBrake rather than for the node's baseline: a 4K UHD film at
+  # SVT-AV1 lp=3 holds 18.6 GiB resident, against 4.8 GiB for 1080p, and the
+  # rest of the node about 4 GiB. 24 GiB leaves 21.0 GiB allocatable, and the
+  # host has no RAM to spare beyond it.
+  memory = 24576
   cores = 6
   # Half the default weight, so that when the host runs short, as it does
   # during the nightly backups, the control plane and worker-0 are served before

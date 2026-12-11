@@ -3674,3 +3674,434 @@ here and 151 in job 100, so a title number is only good within its job; the
 stamp's `title_map` is what ties it to the playlist. The stamp's whole 140
 places its parts at 0, 4173.961 and 7141.509 s. The only traceback in the log
 is the `findmnt` one every job logs.
+
+### 2026-12-06 — job 112 a bad disc, job 113 the first UHD: ripped, OOM in transcode
+
+Neither is the SATA link: the host journal has no `ata4` line since the boot of
+2026-10-08 22:25, so jobs 47–113 are clean. MakeMKV ran without
+`_private_data.tar`, so on its built-in SDF.
+
+**Job 112, *Cowboy Bebop* D4 (Blu-ray), `fail`.** MakeMKV stopped at 06:34:46 on
+`Scsi error - HARDWARE ERROR:441E` reading `00022.m2ts`, 1.4 GB into the backup.
+worker-1's kernel ring buffer held 23 `Medium Error` / `L-EC uncorrectable
+error` reads at 16 distinct sectors, in four clusters from 6.36 M to 85.2 M,
+between 06:30 and 08:26; ARM declared the job failed at 08:27. D1–D3 of the same
+set, jobs 109–111, ripped clean on the same drive the days before, so the disc
+and not the drive. It is D13's shape: one bad region fails the job. Will's
+brother to clean and re-rip it.
+
+**Job 113, *Spider-Man: Into the Spider-Verse* (4K UHD), the first UHD disc.**
+Phase 4's feasibility question, answered for this disc: MakeMKV logged
+`MSG:3338 Downloading latest HK`, backed up 54 GB with no read error, and
+`_arm_record_check` passed at 13:52. HandBrake 1.11.2 then encoded title 1
+(2160p HEVC 10-bit, HDR10, mastering 4000 nits, MaxCLL 9877, cropped to
+3840×1608) to SVT-AV1 preset 4. Its encode pass began 13:58:32 and the container
+was OOM-killed at its 8 GiB limit at 13:59:08, HandBrakeCLI at 8.19 GB anon; the
+cgroup's `memory.oom.group` took every process with it. Job 113 is left in
+`transcoding` with an empty `title_1.mkv`.
+
+Every encode runs at `lp=3`, on 1080p as on UHD (job 111's log), so capping
+`--lp` is not a lever the preset has yet pulled. The 1080p control: jobs 110 and
+111 peaked at 4.5 and 4.8 GiB working set.
+
+> **Corrected 2026-12-08.** `lp=3` is the preset's own `VideoOptionExtra`, not
+> a choice HandBrake makes; it was set when the preset was written.
+
+**Measuring the UHD encode.** One-off pods in the namespace, ARM's 2.25.0 image,
+its preset and ConfigMap, the raw folder read-only, a 3-CPU limit, `taskset -c
+0-4` as ARM's 5 CPUs, sampling the container's cgroup; `anon` is the encoder's
+own memory, the rest file cache. Clip: title 1 from 600 s for 360 s (8,632
+frames). Specs and logs in `captures/uhd-measure/`.
+
+| run | node | `lp` | limit | anon peak | fps | outcome |
+|---|---|---|---|---|---|---|
+| 1 | worker-0 | 3, with ARM's six Opus tracks | 11 GiB | 11.0 GiB | — | OOM-killed |
+| 2 | worker-0 | 3 | 11 GiB | 10.9 GiB at 21% | 2.73 | OOM-killed |
+| 3 | worker-0 | 1 | 11 GiB | **5.4 GiB** | 1.73 | finished, 133 MB |
+| 4 | worker-1 at 28 GiB | 3 | 22 GiB | **15.0 GiB** | 2.68 | finished, 188 MB |
+
+Encoder memory against progress through the clip:
+
+| clip % | 2 | 12 | 23 | 33 | 43 | 55 | 64 | 75 | 86 | 97 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| run 3, `lp=1` (GiB) | 5.0 | 5.1 | 5.2 | 5.2 | 5.2 | 5.2 | 5.3 | 5.3 | 5.3 | 5.3 |
+| run 4, `lp=3` (GiB) | 6.8 | 9.4 | 10.8 | 12.1 | 12.9 | 13.0 | 13.0 | 13.9 | 15.0 | 15.0 |
+
+At `lp=3` the growth never levels off within the clip; it climbs in steps with
+plateaus between. That fits frames queueing ahead of an encoder that cannot keep
+up, the plateaus being easier scenes — a hypothesis, unmeasured. `lp=1` is flat.
+For the full film's 151,653 frames: `lp=1` ≈ 24 h, `lp=3` ≈ 15.7 h. Run 1 took
+worker-0's MemAvailable from 14 GiB to 3.7 GiB, so the larger runs moved to
+worker-1.
+
+**worker-1 enlarged to 28 GiB for the measurement**, by Will's decision: "Let's
+enlarge worker-1, as much as we can, and use that to measure an lp=3 size." Done
+with `qm shutdown 911`, `qm set 911 --memory 28672`, `qm start 911`, not in
+Terraform: `main.tf` still holds 16384, so a `tofu apply` would plan it back.
+28 GiB was the ceiling the host could give: it had 8 GiB free with the ARC at
+15 GiB against a 2 GiB `c_min`, and the extra 12 GiB comes out of the ARC. After
+the start the host read 13.2 GiB available; the node 24.9 GiB allocatable. The
+stop discarded worker-1's PBS dirty bitmap, so the next backup reads its whole
+boot disk.
+
+A full-film `lp=3` run, `uhd-encode-measure-full`, started 01:24 UTC on
+2026-12-07 on worker-1 with a 21 GiB limit, to find whether and where its memory
+levels off.
+
+### 2026-12-07 — the full film at `lp=3`: 18.6 GiB and flat
+
+`uhd-encode-measure-full` encoded all of job 113's title 1 (video only, as run 4)
+on worker-1 at 28 GiB with a 21 GiB limit. HandBrake exited 0 after 62,058 s
+(17.2 h, 2.44 fps average), `sync: got 151654 frames, 151653 expected`,
+`oom_kill 0`. The output is 6.13 GB of AV1 10-bit 3840×1608 and carries the
+source's mastering display metadata and MaxCLL 9877 / MaxFALL 934.
+
+Encoder (anon) memory, sampled every 30 s:
+
+| UTC | 01:25 | 01:55 | 02:25 | 02:55 | 03:55 | 08:00 | 12:00 | 16:00 | 18:25 |
+|---|---|---|---|---|---|---|---|---|---|
+| film % | 0 | ~3 | ~6 | ~9 | ~14 | 39 | 61 | 86 | 98 |
+| anon (GiB) | 6.5 | 14.0 | 16.4 | 17.6 | 18.4 | 18.5 | 18.5 | 18.5 | 18.6 |
+
+The climb that ran through the whole of run 4's clip ends about 14% into the
+film; from there to the end it moved by 0.2 GiB. The plateau is the encoder's,
+not the limit's: the container sat at its 21 GiB limit from 02:31 with the
+excess as file cache, there is no swap, so anon could only have grown by
+squeezing cache or by an OOM kill, and it did the first until 03:55 and then
+stopped.
+
+Not measured: ARM's six Opus tracks (run 1 carried them and tracked run 2
+closely to the OOM), and a full-frame 3840×2160 disc, 34% more pixels per frame.
+
+The host through the run: MemAvailable 3.1–6.0 GiB, ARC down to 2.4 GiB against
+its 2 GiB `c_min`, no OOM on host or worker-1.
+
+### 2026-12-08 — run 3 was not `lp=1` alone; worker-1 settled at 24 GiB
+
+> **Correction to the 2026-12-06 entry.** Run 3 passed `--encopts "lp=1"`,
+> which replaces the preset's whole `VideoOptionExtra` rather than its `lp`.
+> SVT-AV1's own config lines in run 3's log show variance boost off, sharpness,
+> QP-scale compression and AC bias at 0, and a 161-frame keyframe interval,
+> against run 4's 2 / 1 / 1 / 1.00 and 240. Its 5.4 GiB, 1.73 fps and 133 MB
+> against run 4's 188 MB measure that lighter configuration, not `lp`. Any
+> `lp` comparison passes the preset's whole string with `lp` alone changed.
+
+worker-1 is at 24 GiB (`qm shutdown 911`, `qm set 911 --memory 24576`, `qm
+start 911`), now also `terraform/main.tf`'s figure: 21.0 GiB allocatable, and
+the host back to 25.3 GiB available. ARM's limit is 20Gi. Its pod and the node's
+others: under 1 GiB of requests between them, and 0.59 GiB resident at most
+over 30 days outside ARM.
+
+Job 113 marked `fail` in ARM's database, its error `HandBrake OOM-killed at the
+pod's 8 GiB limit on title 1, 2026-12-06 13:59 UTC; the raw copy is whole`, and
+the empty `title_1.mkv` and its transcode and completed folders removed. The
+re-encode tool takes it as `FAILED_TRANSCODE` and, with `--encopts`, plans it
+`ready` with only `lp=2` changed in `HB_ARGS_BD`.
+
+**The lsdvd reader, ported from the October branch.** Written 2026-10-31
+against `init-scripts.yaml` on a branch that never reached `main`, before the
+scripts moved into files. `main`'s reader was confirmed still failing in ARM's
+pod: over a symlink path containing an apostrophe, `SyntaxError`. None of its
+three triggers has happened on a disc: none of the nine recorded DVD images
+prints a libdvdread warning, every label is ASCII letters, digits, `_`, `-`
+and spaces, and ARM's `clean_for_filename` strips apostrophes from every
+title a raw folder is named from, so only a title set by hand reaches it.
+
+### 2026-12-08 — job 113 at `lp=2`: ARM's own run, finished
+
+Started 06:01 UTC through `tools/arm-reencode/reencode.py 113 --encopts
+'lp=2:…' --run`, the preset's whole `VideoOptionExtra` with only `lp` changed,
+in ARM's pod with its 20Gi limit, CPUs 1–5 and no CPU limit. HandBrake's log
+shows the options as passed and six Opus tracks; the duplicate check skipped
+117 and 118 (`plays titles 1, 115 in turn`, `1, 116`), as on the first attempt.
+Done 00:23 UTC 2026-12-09; `--check` passed.
+
+| | film, title 1 | titles 115, 116 | whole job |
+|---|---|---|---|
+| time | 14 h 44 m, 2.86 fps | ~1 h 45 m each, 11 min of video each | 18 h 22 m |
+| encoder RSS peak | 15.1 GiB, flat at 14.6 from 07:35 (~10% in) | — | **15.6 GiB** |
+| file | 7.65 GB | 1.43 GB, 1.45 GB | |
+
+From Prometheus across the job: the rest of worker-1, kernel and Talos included
+(node used less ARM's RSS), peaked at **3.9 GiB** of the guest's 23.44 GiB; the
+node's MemAvailable bottomed at 4.1 GiB. The container used 3.31 cores on
+average, 3.38 at most. The host after the run: 7.9 GiB available, ARC 8.2 GiB,
+worker-1's QEMU process at a 24,580 MiB high-water mark — it holds the whole
+24 GiB.
+
+The look between 06:53 and 15:54 UTC was missed, nine hours rather than the
+45 minutes asked for; Prometheus shows no restart and RSS level throughout.
+
+**`lp` is not a core count.** SVT-AV1's `Docs/Parameters.md` (v4.0.0):
+`LevelOfParallelism` "controls the number of threads to create and the number
+of picture buffers to allocate", and "does not indicate the number of threads
+targeted, nor does it constrain the encoder to run on a certain number of
+logical processors"; `taskset` is what pins. So the memory follows the buffers,
+and `lp=2`'s 3.3 cores of ARM's 5 is what its threads fill.
+
+> **The 2026-12-07 speed is not ARM's.** The full-film `lp=3` pod had a 3-CPU
+> limit and was throttled in 89% of CFS periods, using 2.9 cores. Its 2.44 fps
+> against `lp=2`'s 2.86 is that limit, and `lp=2` carrying audio, not `lp`.
+> `lp=3` under ARM's own CPUs is unmeasured. Its 18.6 GiB stands: a CPU quota
+> does not change the buffers allocated.
+
+**The film went to `extras/`.** HandBrake's main-feature guess was title 114,
+`00246.MPLS`, 241 s, under `MINLENGTH` and so never transcoded.
+`_arm_move_main_feature` only moved the mark off a title the duplicate check
+skipped, so no transcoded title held it and `move_files_post` filed all three
+under `extras/`. Every earlier movie Blu-ray's guess was also its longest title
+(jobs 78–97). `--check` passed it, as it checks the files and the record, not
+where the main feature lands. Fixed in PR #54. Job 113's `title_1.mkv` was
+moved above `extras/` by hand, its record's `transcode` and the main-feature
+mark (114 to 1) updated to match, the stop time set, then `--check` (passed on
+the new path) and `--finish`: job 113 is `success`.
+
+**Sizes.** The rest of worker-1 at 3.9 GiB leaves it about 19.5 GiB to spare,
+so ARM's 20Gi could let an encode run the node short before its own limit, the
+failure the limit exists to prevent. PR #54 sets 18Gi: 2.4 GiB over `lp=2`'s
+peak. A 4K film at `lp=3` no longer fits it. worker-1 stays at 24 GiB: 22 GiB
+would spare about 17.5, under the limit.
+
+### 2026-12-08 — why HandBrake guessed a 4-minute clip: 2160p is outside its ranking
+
+ARM does no main-feature detection of its own: `get_track_info` marks the title
+HandBrake's `-t 0 --scan` prints `+ Main Feature` under. That is
+`hb_bd_main_feature` in `libhb/bd.c`, the same in 1.11.2 and on master
+(read 2026-12-08). It ranks titles by video format, then duration, then
+chapter count, inside `if (title->duration > longest_duration * 0.7 &&
+bdvideo->format < 8)`. libbluray's `BLURAY_VIDEO_FORMAT_2160P` is **8**, so
+no 2160p title is ever ranked. Its own table, `ranks[9] = {0, 1, 3, 2, 6, 5, 7,
+4, 8}`, gives format 8 the highest rank, and the line inside the block tests
+`format <= 8`: the ranking was written to include 2160p, and the outer `< 8`
+shuts it out, by every appearance a bug.
+
+On job 113's disc, re-scanned per title: titles 1, 115 and 116 are HEVC
+2160p; title 114, `00246.MPLS`, 4:01, is the disc's only H.264 1080p title,
+and wins by being the only one ranked. Any UHD disc with a 1080p clip on it
+gets the same guess. PR #54's rule, the longest title transcoded unless one
+already holds the mark, does not depend on HandBrake's guess, so it covers
+this as well as a guess under `MINLENGTH` or skipped as a repeat.
+
+### 2026-12-09 — `lp=1` on the whole film: 6.1 GiB and 1.2 cores; stopped at 37%
+
+`uhd-encode-lp1`, a test pod on worker-1 after PR #54's deploy, ran job 113's
+title 1 as ARM would: the preset's whole options with only `lp=1`, the six Opus
+tracks with ARM's bitrates and names, `taskset -c 1-5`, no CPU limit, a 16Gi
+memory limit. HandBrake's log shows the options as passed and `Level of
+Parallelism: 1`. Encode pass from 02:15 UTC; stopped by Will's decision at
+15:39, 36.7% in, with what it was for measured.
+
+| `lp` | film encoder RSS | cores in use | film fps | film time |
+|---|---|---|---|---|
+| 1 | **6.1 GiB**, flat from the first sample to 37% | 1.26 | 1.16 avg | ~37 h projected |
+| 2 | 15.1 GiB (15.6 across the job) | 3.32 | 2.86 | 14.7 h |
+| 3 | 18.6 GiB | not measured under ARM's CPUs | — | — |
+
+The memory moved 0.25 GiB from 02:19 to 15:39, through the 14% where `lp=3`'s
+climb ended. At about two days a disc with the drive held, Will, 2026-12-09:
+"Two days per UHD disc is too slow right now. For the time being, let's tune
+it for UHD discs to be run at lp=2. In the future, once a backlog of discs have
+been ripped through, we may go to lp=1 for UHD and release more memory for
+other services."
+
+**Cores at `lp=3` on lower resolutions**, from Prometheus over each encode, of
+the five ARM's jobs run on:
+
+| encode | source | mean cores | peak cores | peak RSS |
+|---|---|---|---|---|
+| *Pinky* D3, re-encode | DVD | 3.52 | 3.63 | 1.37 GiB |
+| *Robin Hood* film, re-encode | DVD | 3.53 | 3.69 | 0.87 GiB |
+| *A New Era*, re-encode | 1080p BD | 4.10 | 4.18 | 5.89 GiB |
+| *Cowboy Bebop* D2, job 110 | 1080p BD | 3.73 | 4.31 | 4.25 GiB |
+| *Cowboy Bebop* D3, job 111 | 1080p BD | 4.01 | 4.15 | 4.54 GiB |
+
+A DVD leaves about 1.5 of the 5 cores idle at `lp=3`, a 1080p Blu-ray about
+1. These are the container's cores, HandBrake's decode and Opus included.
+
+### 2026-12-09 — `lp` 3 to 6 on 1080p and DVD, and the load alerts it raised
+
+`lp-sweep`, a test pod on worker-1 under ARM's conditions (`taskset -c 1-5`,
+no CPU limit, the preset's whole options with only `lp` changed, ARM's audio
+arguments for each title), encoded *Cowboy Bebop* D3's title 8 (a 24-minute
+1080p episode, 35,182 frames) and 20 minutes of *Robin Hood*'s DVD film at
+`lp` 3, 4, 5 and 6, one after another. HandBrake logged the level asked for
+each time; no OOM. Wall time includes HandBrake's scan and subtitle pass.
+
+| run | wall | vs `lp=3` | cores | encoder RSS peak | file |
+|---|---|---|---|---|---|
+| 1080p `lp=3` | 3,440 s | — | 4.07 | 3.6 GiB | 588,146,356 B |
+| 1080p `lp=4` | 3,032 s | −12% | 4.56 | 4.4 GiB | same to the byte |
+| 1080p `lp=5` | 2,973 s | −14% | 4.64 | 4.5 GiB | same |
+| 1080p `lp=6` | 2,866 s | −17% | 4.85 | 5.7 GiB | same |
+| DVD `lp=3` | 947 s | — | 3.51 | 0.76 GiB | 333,554,173 B |
+| DVD `lp=4` | 818 s | −14% | 4.10 | 0.84 GiB | same to the byte |
+| DVD `lp=5` | 778 s | −18% | 4.28 | 1.07 GiB | same |
+| DVD `lp=6` | 730 s | −23% | 4.60 | 1.41 GiB | same |
+
+Every level gave the same file size to the byte, so `lp` is not changing the
+encode. Beyond `lp=4` the gain is small for its cost: `lp=5` adds 2% on 1080p.
+
+**`NodeSystemSaturation` fired three times, during `lp` 4, 5 and 6 on 1080p**:
+17:24–17:34, 18:14–18:47 and 19:03–19:35 UTC. It is kube-prometheus's rule,
+`node_load1` per core over 2 for 15 minutes. It had not fired on worker-1 in
+the 30 days before the sweep, job 113's `lp=2` run included. Load is the count
+of runnable threads, and each level adds threads queued for the same five
+CPUs. Worker-1 over each run, past its first five minutes:
+
+| run | load/core mean, max | minutes over 2 | CPU busy | CPU pressure | steal |
+|---|---|---|---|---|---|
+| 1080p `lp=3` | 1.56, 2.29 | 1 | 72% | 0.46 | 0.2% |
+| 1080p `lp=4` | 2.55, 3.39 | 43 | 80% | 0.70 | 0.2% |
+| 1080p `lp=5` | 2.88, 3.82 | 44 | 82% | 0.75 | 0.2% |
+| 1080p `lp=6` | 3.80, 4.84 | 43 | 86% | 0.86 | 0.2% |
+| DVD `lp=3` | 1.20, 1.64 | 0 | 63% | 0.32 | 0.2% |
+| DVD `lp=4` | 2.09, 2.79 | 6 | 74% | 0.51 | 0.3% |
+| DVD `lp=5` | 1.98, 2.22 | 3 | 76% | 0.56 | 0.3% |
+| DVD `lp=6` | 3.00, 3.62 | 8 | 82% | 0.72 | 0.2% |
+
+The DVD clips were too short to hold 15 minutes over 2; a whole DVD film at
+`lp=4`, averaging 2.09, likely would. The control, job 111's 1080p encode at
+`lp=3` under ARM, averaged 1.67. CPU 0, kept off the encode for the node's
+other tenants, ran 18% busy at `lp=3` and 24% at `lp=6`, against 6% idle;
+steal stayed at 0.2%, so the host was not short of CPU. Whether the node's
+other pods were slowed was not measured.
+
+### 2026-12-09 — what `lp=6` costs the rest of the cluster, for the load alert
+
+Will, 2026-12-09: "It sounds like we should be targetting lp=6, as long as we
+can find a remedy for the alerts." Measured over the sweep before choosing one.
+
+**worker-1's other tenants.** Their CPU wait (PSI "some", per container, all
+but ARM's), summed, against an hour with no encode:
+
+| window | summed tenant wait | worst tenant, 5-min |
+|---|---|---|
+| quiet, 14:35–15:35 | 0.006 | 1% |
+| job 113, `lp=2` | 0.024 | 2% |
+| 1080p `lp=3` | 0.063 | victoria-logs 3% |
+| 1080p `lp=6` | 0.122 | a backup pod 6%, victoria-logs 5% |
+| DVD `lp=6` | 0.081 | victoria-logs 3% |
+
+`lp=6` doubles `lp=3`'s cost to the tenants, and the worst of them still waits
+6% of the time. Over 30 days the worst 15-minute wait of any container outside
+ARM was soft-serve's 17%, on 2026-12-01 and 12-06, both during `lp=3` jobs
+holding 4 cores; no container outside ARM ever passed 25%.
+
+**The rest of the host.** worker-1 has 6 vCPUs of the host's 12 threads (6
+cores); with worker-0's 8, the control plane's 2 and PBS's 2 it is
+overcommitted. Steal on worker-0 rose from 0.1% quiet to 0.8% at `lp=3` and
+1.4% at `lp=6`, the control plane's to 1.1%; etcd's commit p99 averaged 0.385 s
+quiet and 0.417 s at `lp=6`, inside its 0.25–0.42 s baseline.
+
+**The alert.** `NodeSystemSaturation` is the chart's
+`node_load1 / cores > 2` for 15 minutes, a warning, which the route sends to
+Pushover. It fired on no node in the 30 days before the sweep. Load counts
+runnable threads, so on worker-1 it measures how many encoder threads queue
+for the encoder's own five CPUs, as `docs/automatic-ripping-machine.md`
+already says, and not whether anything else waits.
+
+### 2026-12-09 — `lp=6` for 1080p and DVD, and the alert that replaces load average
+
+Will, 2026-12-09: "It sounds like we should be targetting lp=6, as long as we
+can find a remedy for the alerts", then, of the six remedies considered, a
+rule on what matters alongside disabling the chart's.
+
+**What each rule covers that `NodeSystemSaturation` did.** Load average counts
+every runnable thread, host services and short-lived pods included, and those
+blocked on I/O. Per-container PSI exists only for pod containers, on all three
+nodes; etcd, kubelet and containerd have none. So three rules replace it:
+
+- `ContainerCPUContention`, per container outside ARM's namespace, PSI CPU
+  wait over 25% for 15 minutes: which pod is suffering.
+- `NodeCPUContention`, node PSI over 25% for 15 minutes, except on worker-1
+  while ARM's namespace uses over a core: host services, pods too brief for
+  the first rule, and contention spread thin. ARM's namespace measured 0.00
+  cores idle, 0.06 at most ripping, 3.3 encoding at `lp=2` and 4.1 at `lp=3`.
+- `ContainerCPUPressureMissing`, any node whose cadvisor is scraped but
+  carries no container CPU-pressure series, for an hour: a series that
+  vanishes would otherwise silence the first rule.
+
+Blocked I/O is left uncovered; the optical drive and the shares have alerts of
+their own.
+
+**Thresholds, from 30 days to the sweep.** No container outside ARM's
+namespace waited over 25% in any 15 minutes; the worst was soft-serve's 17%,
+during `lp=3` jobs. Node wait outside encodes peaked at 5.6% on the control
+plane, 13.1% on worker-0 and 15.1% on worker-1. Worker-0's one 51% episode,
+2026-12-06 21:30–22:30, was the `lp=3` clip run on worker-0, an ARM-namespace
+test pod using 2.45 cores, which the encode suppression would also have
+covered had it been on worker-1; it is the only point there over 15%.
+
+**Backtested** against the recorded series by
+`captures/uhd-measure/rule-backtest.py`, which reads each expression from
+`prometheus-rules.yaml`: none of the three is true at any point in the 30 days
+to the sweep, through the sweep, or through job 113's `lp=2` run. As controls,
+the container rule without its ARM exclusion and the node rule without its
+encode suppression are each true 101.8 hours in the 30 days and 4.4 hours of
+the sweep, on ARM's containers and the encodes' nodes, so both can fire.
+
+### 2026-12-10 — jobs 114 and its unnumbered predecessor: refused before reading the disc
+
+The deploy of 2026-12-10 03:01 UTC (`lp=6`, 2160p at `lp=2`, `cpu-contention`)
+was live and whole: the three rules loaded with no error and
+`NodeSystemSaturation` gone, ARM at 18Gi with 22 patches applied. *Cowboy
+Bebop* D4, job 112's unreadable disc, was put in again. Two attempts failed
+before MakeMKV read a sector; no medium error and no `ata4` line either time.
+
+**03:07, a disc insert, through `arm-disc-wrapper.sh`.** ARM's
+`duplicate_run_check` refused it: `Drive /dev/sr0 has an active Job (113):
+success`. Job 113's process died in the OOM of 2026-12-06 and never released
+the drive; marking it `fail` by hand and finishing it through the re-encode
+tool left `system_drives.job_id_current` at 113. The refused job's own
+`eject()` released it (the drive now shows current none, previous 114). The
+tool now releases the drive when it finishes a job, as `Job.eject` does.
+
+**03:10, job 114, a manual start from the UI.** `arm.log` has no
+`arm-disc-wrapper` line, and `Starting ARM for unknown disc type`, which is
+`docker_arm_wrapper.sh` run without udev's properties: the UI's
+`drive_manual` route runs it as a child of `runui.py`, whose environment has
+no `HOME` (read from `/proc` of the running UI). `update_key.sh` wrote the key
+to `/root/.MakeMKV/settings.conf`, but `makemkvcon` looked under the missing
+`HOME` and refused: `MSG:5021 This application version is too old`. In the
+pod, `makemkvcon info disc:9999` with `HOME` unset refuses the same way, and
+with `HOME=/root` runs and offers 2.1.0. D15 again, through the one way to
+start a job the wrapper's export does not cover; `armui.sh` now exports
+`HOME=/root` too. **To verify after the deploy:** a manual start from the UI
+logs no `MSG:5021`, and its `makemkvcon` runs registered.
+
+### 2026-12-11 — *Cowboy Bebop* D4 on its third try, `lp=6` in a real job, and `tofu plan`
+
+**Job 115, 2026-12-10, `fail`.** Started by closing the tray from vulcanus at
+Will's direction (`eject -t /dev/sr0`, 05:09 UTC): the wrapper's normal path,
+the drive held by no stale job, and MakeMKV registered (LibreDrive mode, the
+backup begun 05:19). From 05:23 to 05:28 the kernel logged 16 `L-EC
+uncorrectable` reads at 8 sectors, three of them, 85235456, 85242880 and
+85243392, exactly job 112's, the rest within 50,000 of job 112's cluster near
+84.87 M. MakeMKV failed on `00019.m2ts` at 05:26 and ARM ended the job at
+05:58. Left at Will's direction; its 1.4 GB partial `raw/Cowboy-Bebop` stays,
+as does job 112's `raw/Perfect-Cowboy_179653782593`.
+
+**Job 116, 2026-12-11, `success`.** The same disc, a third time: no `MSG:2003`,
+the backup checked complete, sizes and hashes passed, six titles transcoded.
+
+> **Wrong — corrected 2026-12-11.** After job 115 this was called damage in
+> the data layer that cleaning cannot fix. Job 116 read the whole disc. The
+> same sectors failing twice is still a marginal region, not the drive, but
+> it is readable on some passes.
+
+**`lp=6` in a real job.** Job 116 was the first ARM job on the `lp=6`
+preset: HandBrake's `+ options:` line began `lp=6` on all six titles, at
+10.5–13.2 fps. ARM's container peaked at 4.88 cores; the worst wait of any
+other container on worker-1 over the transcode was 4.3%. No `cpu-contention`
+alert fired in the two days to 2026-12-11 20:00. `RipperRestarted` fired after
+each deploy and pod start (12-10 03:08, 07:36, 17:11; 12-11 19:40), as its
+hour after a start is designed to.
+
+**`tofu plan`**, from the main checkout, 2026-12-11. In full it stops on
+`401 Bad credentials` from the GitHub provider's `data.github_repository`,
+having refreshed `talos_worker_1`, and would replace
+`local_sensitive_file.kubeconfig`, its content changed. Targeted at
+`module.talos_worker_1`: "No changes. Your infrastructure matches the
+configuration." So the VM's 24 GiB, set by `qm set` on 2026-12-08, matches
+`terraform/main.tf`. The GitHub token and the kubeconfig are outside this
+spec.

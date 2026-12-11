@@ -29,8 +29,8 @@ review base `review/disc-ripping-base`.
 | 2b | DVD — TV series | done 2026-09-04 |
 | 2c | DVD — a whole-disc raw copy, each raw folder stamped with its job, every backup checked (D16) | done 2026-10-23; jobs 76–78 (two DVDs, one Blu-ray) |
 | 3 | Blu-ray | done 2026-09-17 |
-| 4 | 4K UHD Blu-ray | not started — feasibility unproven |
-| — | Drive drops off its SATA link | **open, watching** — no event in jobs 47–83 |
+| 4 | 4K UHD Blu-ray | **in progress** — job 113 ripped; sizing worker-1 for the encode |
+| — | Drive drops off its SATA link | **open, watching** — no event in jobs 47–113 |
 
 CD, DVD and Blu-ray rip end to end, and the disc stays locked until its whole job
 is done. Each phase's working is in the evidence. Since phase 2c, a DVD's raw copy
@@ -216,7 +216,7 @@ Numbered as first found; the evidence has each one's full write-up.
 | D12 | An unlabelled disc is confidently misidentified | **open** |
 | D13 | An unreadable region wedges the drive | **open** |
 | D14 | Every DVD title transcoded twice | fixed — `d14-*` patches, verified jobs 48–49 |
-| D15 | Jobs ran MakeMKV unregistered | fixed — the wrapper exports `HOME=/root` |
+| D15 | Jobs ran MakeMKV unregistered | fixed — the wrapper exports `HOME=/root`, and `armui.sh` for the UI's manual start (built 2026-12-10, job 114) |
 | D16 | A Blu-ray backup can be incomplete, and nothing notices | **built** with phase 2c; the 2024 cause unknown |
 | D17 | A raw folder records nothing of the job that made it | **built** with phase 2c; backfill open |
 
@@ -458,15 +458,18 @@ run found nothing left to change.
   come from their own logs (the backfill above). **To verify:** the next Blu-ray
   job's `title_map` matches the `+ playlist:` line beside each `Transcoding title
   N` in its job log.
-- **Two ways the DVD duplicate check can fail to read a disc, neither seen on
-  one yet.** `_arm_dvd_titles` takes lsdvd's `-Oy` output after its first `=`,
-  and libdvdread writes its warnings to stdout ahead of it, `CHECK_VALUE failed
-  … == 0` among them: lsdvd printed those for an image built from IFOs alone,
-  though not for job 76's ISO. And lsdvd copies the device path, so a raw
-  folder's name, into that output unescaped, and a name with an apostrophe ends
-  its string early. Either raises, and every title is transcoded, which costs
-  encoding time and nothing else. reelbarrow's reader starts at `lsdvd = {` and
-  lifts the free-text lines out before parsing; the same would do here.
+- **The DVD duplicate check reads past lsdvd's free text: built 2026-12-08,
+  not yet deployed.** `_arm_dvd_titles` read lsdvd's `-Oy` output after its
+  first `=`, where libdvdread's warnings (`CHECK_VALUE failed … == 0`) can
+  stand ahead of it, and lsdvd copies the device path and label in unescaped,
+  where an apostrophe ends its string early. Each failure transcodes every
+  title. None has happened on a disc: no recorded ISO prints warnings, and
+  ARM's `clean_for_filename` strips apostrophes from every title it names a
+  raw folder from, so only a hand-set title or a label could reach it. Run in
+  ARM's pod over all nine recorded DVD images, from their folders and through
+  one named `Pinky's Brain`, it reads every title the same both ways. **To
+  verify after the deploy:** the next DVD with three or more titles logs no
+  `Transcoding every title`.
 - **The transcode preset has never been reviewed** against a finished file: SVT-AV1
   10-bit, CRF 30, preset 4, Opus audio. Finished files now exist.
 - **`LOGLEVEL: DEBUG`** was kept through phase 3 for detail when a rip failed, to be
@@ -603,8 +606,37 @@ just ripped the old way (evidence, 2026-10-21):
 
 ## Phase 4 — 4K UHD Blu-ray
 
-**Feasibility is unproven and this may be the phase that cannot be finished with
-this hardware.** Establish that before designing anything.
+**Where it stands, 2026-12-11.** Job 113, *Into the Spider-Verse*, is finished:
+ripped, its transcode OOM-killed at the pod's 8 GiB, then re-encoded from its
+raw copy at `lp=2` and checked. Everything built for it is deployed. The
+2026-12-06 to 2026-12-11 evidence entries have the measurements.
+
+- **Decided 2026-12-06** (Will): "I do want UHD films stored as AV1." Not a
+  remux, and not left for a hypothetical later choice.
+- **Decided 2026-12-09** (Will): UHD at `lp=2` for now; `lp=1`, at about two
+  days a disc, perhaps once the backlog is ripped, to release memory.
+- **`lp` is SVT-AV1's level of parallelism**, 0 to 6: how many threads and
+  picture buffers it makes, not how many cores it may use. The preset sets
+  `lp=6` for 1080p and DVD; the audio edit gives a 2160p title `lp=2`.
+- **Measured, the whole 4K film:** `lp=3` 18.6 GiB; `lp=2` 15.6 GiB across the
+  job, 3.3 of ARM's 5 cores, the film in 14.7 h and the disc in 18.4 h; `lp=1`
+  6.1 GiB, 1.3 cores, the film ~37 h.
+- **Sizes:** worker-1 24 GiB, ARM's limit 18Gi, which a 4K film at `lp=3`
+  does not fit. `tofu plan` on `talos_worker_1` shows no change (2026-12-11).
+- **Verified in a real job:** `lp=6` on 1080p (job 116), and the
+  `cpu-contention` alerts, silent through it.
+- **The one check left: the first UHD disc through ARM's own path.** Its job
+  log has `is 2160p: encoded at SVT-AV1 lp=2`, HandBrake's `+ options:` line
+  begins `lp=2`, its film lands above `extras/`, and it stays under 18Gi. Then
+  this phase is done and its account moves into
+  `docs/automatic-ripping-machine.md`. Will is starting one.
+- **Waiting with it: a DVD of three or more titles** logs no `Transcoding
+  every title`, for the lsdvd reader; Will is starting *Field of Dreams*.
+- **Not waited for: a manual start from the UI** (Will, 2026-12-11: "It's
+  unlikely to come anytime soon"). `HOME=/root` is read from the running UI's
+  environment, which is what a manual start's job inherits.
+
+What follows is the plan as written before the first UHD disc.
 
 LibreDrive is enabled on this drive with BD raw data read and unrestricted read
 speed (`sdftool --info`, 2026-10-09). What the MakeMKV forums report (checked
@@ -672,7 +704,7 @@ each against `main` before filing — some may already be fixed.
 | One unreadable title fails the whole job | `ripper/makemkv.py`, `MakeMKVOutputChecker.check()` | D13. The titles that ripped are never transcoded. Open upstream: #1845 treats MakeMKV's `RIP_TITLE_ERROR` (5003) as the warning `LOG_ONLY_CODES` already lists. |
 | The disc is ejected after the rip, not after processing | `ripper/makemkv.py:760` | D8. `makemkv()` calls `job.eject()` before the transcode starts, so the open tray stops meaning "done". |
 | Every multi-title DVD is transcoded twice | `ripper/makemkv.py:1055`, `ripper/handbrake.py:307` | D14. MakeMKV's and HandBrake's tracks are both registered and both encoded, and MakeMKV's track 0 becomes HandBrake's "scan all titles" `-t 0`. Open upstream #1858 stops fuzzy matching substituting another title number, but keeps padding equal, so `C3_t01` may still match `title_1`: `d14-move-series` stays until a test against it says otherwise. |
-| A job started by udev has no `HOME` | `scripts/docker/docker_arm_wrapper.sh` | D15. MakeMKV then runs unregistered, on its built-in drive definitions, and an expired MakeMKV refuses every disc. |
+| A job started by udev, or by the UI's manual start, has no `HOME` | `scripts/docker/docker_arm_wrapper.sh`, the `armui` runit service | D15. MakeMKV then runs unregistered, on its built-in drive definitions, and an expired MakeMKV refuses every disc. |
 | A job stopped by SIGTERM leaves HandBrake encoding | `ripper/main.py`'s SIGTERM handler | Found 2026-11-07, job 100: `main.py` marked the job failed and ejected, and HandBrake ran on as an orphan of PID 1. Open upstream: #1878 kills the children when a job is abandoned from the UI, which is a different path; `main.py`'s own handler still leaves them. |
 
 The first three are one report, not three: they compose into the wedge.

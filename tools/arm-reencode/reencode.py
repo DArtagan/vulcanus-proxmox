@@ -10,6 +10,11 @@ One job at a time, while ARM is idle, from a checkout with kubectl:
     python3 tools/arm-reencode/reencode.py <job> --finish   # deletes the old
     python3 tools/arm-reencode/reencode.py <job> --restore  # undoes a killed run
 
+`--encopts` with --run, or with no mode to see the plan, replaces the
+preset's SVT-AV1 options for that run alone, given whole as the preset's
+VideoOptionExtra is: HandBrake takes the last --encopts it is given, so a
+part given alone drops the rest.
+
 Outside ARM's container the script copies itself into it and runs there, so
 the copy in the pod is always this one. `--watch` alone stays outside: it asks
 for `--status` every few minutes until the run leaves `running`, for up to 45
@@ -71,6 +76,9 @@ JOBS = frozenset(
     {78, 79, 80, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98}
     | {103, 104}
 )
+# Jobs whose rip is whole but whose transcode died, finished from the raw copy.
+# Job 113, Into the Spider-Verse in 4K, was OOM-killed in HandBrake.
+FAILED_TRANSCODE = frozenset({113})
 
 # Downton Abbey's series discs take the identity job 103 was given by hand,
 # the most ARM's UI can set: seven ran as a movie under OMDb's
@@ -566,14 +574,15 @@ def put_back(arm: SimpleNamespace, job: object, saved: dict) -> None:
 def blockers(arm: SimpleNamespace, job: object, record: Record | None) -> list[str]:
     """Return what stops a run of the job now."""
     problems = []
-    if job.job_id not in JOBS:
+    if job.job_id not in JOBS | FAILED_TRANSCODE:
         problems.append(f"job {job.job_id} is not one of the discs to re-encode")
     state = read_state(job.job_id)
     if state is not None and state.get("phase") not in ("finished", "restored"):
         problems.append(
             f"its last run is {state['phase']}; see {state_path(job.job_id)}"
         )
-    if job.status != "success":
+    finishable = job.job_id in FAILED_TRANSCODE and job.status == "fail"
+    if job.status != "success" and not finishable:
         problems.append(f"the job is {job.status}")
     problems += [f"busy: {line}" for line in busy()]
     unfinished = arm.Job.query.filter(arm.Job.status.notin_(["success", "fail"]))
@@ -592,7 +601,9 @@ def blockers(arm: SimpleNamespace, job: object, record: Record | None) -> list[s
     return problems
 
 
-def plan(arm: SimpleNamespace, job: object) -> tuple[dict, list[str]]:
+def plan(
+    arm: SimpleNamespace, job: object, encopts: str | None = None
+) -> tuple[dict, list[str]]:
     """Return what a run of the job would do, and what stops it."""
     record = record_of(arm, job)
     problems = blockers(arm, job, record)
@@ -609,22 +620,29 @@ def plan(arm: SimpleNamespace, job: object) -> tuple[dict, list[str]]:
         if column in arm.config
         and str(getattr(job.config, column)) != str(arm.config[column])
     }
+    if encopts:
+        column = "HB_ARGS_DVD" if job.disctype == "dvd" else "HB_ARGS_BD"
+        base = config.get(column, getattr(job.config, column))
+        config[column] = f"{base} --encopts {shlex.quote(encopts)}"
     return {
         "srcpath": str(source(record)),
         "identity": identity,
         "config": config,
         "old": transcodes(record),
         "old_path": job.path,
+        "encopts": encopts,
     }, problems
 
 
-def start(arm: SimpleNamespace, job: object) -> int:
+def start(arm: SimpleNamespace, job: object, encopts: str | None = None) -> int:
     """Start a run of the job, detached, if nothing stops it."""
-    steps, problems = plan(arm, job)
+    steps, problems = plan(arm, job, encopts)
     if problems:
         print("\n".join(problems))
         return 1
     command = [sys.executable, str(Path(__file__).resolve()), str(job.job_id)]
+    if encopts:
+        command += ["--encopts", encopts]
     cpus = os.cpu_count() or 1
     if cpus > 1:
         command = ["taskset", "-c", f"1-{cpus - 1}", *command]
@@ -713,8 +731,20 @@ def encode(arm: SimpleNamespace, job: object, state: dict) -> dict[int, str]:
         message = "no transcode is recorded"
         raise RuntimeError(message)
     job.status = "success"
+    release_drive(job)
     arm.db.session.commit()
     return new
+
+
+def release_drive(job: object) -> None:
+    """Release the drive from the job, as ARM's own ending does.
+
+    A job whose process died never released its drive, and while a drive holds
+    a job ARM refuses every disc put in it (duplicate_run_check).
+    """
+    drive = getattr(job, "drive", None)
+    if drive is not None:
+        drive.release_current_job()
 
 
 def undo(arm: SimpleNamespace, job: object, state: dict) -> None:
@@ -726,9 +756,9 @@ def undo(arm: SimpleNamespace, job: object, state: dict) -> None:
             print(f"removed {folder}")
 
 
-def run(arm: SimpleNamespace, job: object) -> int:
+def run(arm: SimpleNamespace, job: object, encopts: str | None = None) -> int:
     """Re-encode the job; return the exit status."""
-    steps, problems = plan(arm, job)
+    steps, problems = plan(arm, job, encopts)
     if problems:
         print("\n".join(problems))
         return 1
@@ -848,7 +878,7 @@ def check(arm: SimpleNamespace, job: object) -> int:
     context = {
         "final": Path(state["final"]),
         "disctype": job.disctype,
-        "options": preset["VideoOptionExtra"],
+        "options": state.get("encopts") or preset["VideoOptionExtra"],
     }
     failed = False
     for number, path in sorted(new.items()):
@@ -1035,9 +1065,9 @@ def watch(job_id: int, seconds: int) -> int:
     return remote([str(job_id), "--status"]).returncode
 
 
-def describe(arm: SimpleNamespace, job: object) -> int:
+def describe(arm: SimpleNamespace, job: object, encopts: str | None = None) -> int:
     """Print what a run of the job would do; return the exit status."""
-    steps, problems = plan(arm, job)
+    steps, problems = plan(arm, job, encopts)
     print(f"job {job.job_id}: {job.label}, {job.disctype}, {job.video_type}")
     state = read_state(job.job_id)
     if state:
@@ -1076,7 +1106,12 @@ def main(argv: list[str]) -> int:
     group.add_argument(
         "--watch", type=int, nargs="?", const=WATCH_SECONDS, metavar="SECONDS"
     )
+    parser.add_argument("--encopts", metavar="OPTIONS")
     args = parser.parse_args(argv)
+    if args.encopts and any(
+        getattr(args, name) for name in ("check", "finish", "restore", "status")
+    ):
+        parser.error("--encopts is for --run, or the plan")
     if not Path("/opt/arm/arm").is_dir():
         return outside(args, argv)
     if args.watch is not None:
@@ -1094,6 +1129,8 @@ def main(argv: list[str]) -> int:
             print(f"no job {args.job}")
             return 1
         action = next((f for name, f in modes.items() if getattr(args, name)), describe)
+        if action in (start, run, describe):
+            return action(arm, job, args.encopts)
         return action(arm, job)
 
 

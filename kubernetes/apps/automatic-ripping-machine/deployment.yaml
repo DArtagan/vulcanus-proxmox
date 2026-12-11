@@ -47,21 +47,21 @@ spec:
           ports:
             - containerPort: 8080
           resources:
-            # piraeus-worker-1 has 13Gi allocatable, and also carries the
-            # flux-system control plane and both ingress controllers. The memory
-            # limit stays below what the node can spare so an over-running
-            # transcode dies as a container, with the OOM recorded against it:
-            # Talos' node-level OOM controller kills whole pod cgroups instead,
-            # taking unrelated workloads with it and leaving the job marked
-            # 'transcoding' forever.
-            # The request is sized to the encode rather than to the idle daemon.
-            # SVT-AV1 at 1080p 10-bit reaches ~3Gi resident, and a pod running
-            # far above its request is the first victim the OOM controller picks.
+            # The memory limit stays below what piraeus-worker-1 can spare, so an
+            # over-running transcode dies as a container, with the OOM recorded
+            # against it: Talos' node-level OOM controller kills whole pod
+            # cgroups instead, taking unrelated workloads with it and leaving the
+            # job marked 'transcoding' forever. The node's other pods use under
+            # 1Gi between them.
+            # A 4K film at SVT-AV1 lp=3 holds 18.6Gi resident; 1080p, 4.8Gi.
+            # The request is sized to a 1080p encode rather than to the idle
+            # daemon, as a pod running far above its request is the OOM
+            # controller's first victim.
             # No CPU limit: arm-disc-wrapper.sh keeps the job off CPU 0, and a
             # quota on top of that only throttles the transcode.
             limits:
               devic.es/cdrom: 1
-              memory: 8Gi
+              memory: 20Gi
             requests:
               cpu: 500m
               memory: 4Gi

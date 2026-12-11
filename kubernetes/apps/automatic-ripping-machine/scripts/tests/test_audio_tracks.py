@@ -17,12 +17,16 @@ the fields the patch reads and the log's lines about titles and audio:
 - cowboy-bebop: two LPCM tracks, nothing linked.
 - pinky-dvd: a DVD image's title, which has no linked tracks and no Blu-ray
   ids.
+- spider-verse: a 4K UHD film, 2160p, TrueHD and Atmos 7.1 after its AC3 core.
+
+Each title carries its Geometry, which the encoder options read.
 """
 
 import json
 import logging
 import shlex
 import subprocess
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -50,7 +54,23 @@ class FakeHandBrake:
         return types.SimpleNamespace(stdout=stdout, stderr="\n".join(log) + "\n")
 
 
-def load(fake: FakeHandBrake) -> dict:
+OPTIONS = (
+    "lp=3:enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1"
+    ":qp-scale-compress-strength=1:sharpness=1:keyint=10s"
+)
+
+
+def preset(options: object = OPTIONS) -> str:
+    """Write a preset file holding one preset with the SVT-AV1 options given."""
+    entry = {"PresetName": "vulcanus-handbrake-preset"}
+    if options is not None:
+        entry["VideoOptionExtra"] = options
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump({"PresetList": [entry]}, f)
+    return f.name
+
+
+def load(fake: FakeHandBrake, preset_path: str | None = None) -> dict:
     ns = {
         "logging": logging,
         "subprocess": fake,
@@ -59,12 +79,16 @@ def load(fake: FakeHandBrake) -> dict:
     }
     code = load_script("arm-audio-tracks.py")
     exec(compile(code, "arm-audio-tracks.py", "exec"), ns)  # noqa: S102
+    ns["_ARM_PRESET"] = preset_path or preset()
     return ns
 
 
 def options(arguments: str) -> dict[str, list[str]]:
     words = shlex.split(arguments)
-    return {words[i]: words[i + 1].split(",") for i in range(0, len(words), 2)}
+    return {
+        words[i]: words[i + 1].split(":" if words[i] == "--encopts" else ",")
+        for i in range(0, len(words), 2)
+    }
 
 
 class Base(unittest.TestCase):
@@ -208,6 +232,51 @@ class Encoding(Base):
     def test_every_list_names_every_track(self) -> None:
         args = self.arguments("new-era")
         self.assertEqual({len(v) for v in args.values()}, {5})
+
+
+class Encoder(Base):
+    """A 2160p title's SVT-AV1 options: the preset's, with lp=2."""
+
+    def encopts(self, name: str, preset_path: str | None = None) -> list[str] | None:
+        scan = SCANS[name]
+        ns = load(FakeHandBrake(scan), preset_path)
+        title = str(scan["titles"][0]["Index"])
+        return options(ns["audio_track_arguments"]("/raw", title)).get("--encopts")
+
+    def test_a_2160p_title_takes_the_presets_options_with_lp_2(self) -> None:
+        expected = ["lp=2", *OPTIONS.split(":")[1:]]
+        self.assertEqual(self.encopts("spider-verse"), expected)
+
+    def test_its_audio_is_still_named(self) -> None:
+        self.fake = FakeHandBrake(SCANS["spider-verse"])
+        args = options(load(self.fake)["audio_track_arguments"]("/raw", "1"))
+        self.assertEqual(args["--audio"], ["2", "3", "4", "5", "6", "7"])
+
+    def test_1080p_and_dvd_titles_are_left_to_the_preset(self) -> None:
+        for name in ("dredd", "cowboy-bebop", "pinky-dvd"):
+            with self.subTest(name):
+                self.assertIsNone(self.encopts(name))
+
+    def test_options_without_lp_gain_it(self) -> None:
+        got = self.encopts("spider-verse", preset("enable-qm=1:keyint=10s"))
+        self.assertEqual(got, ["lp=2", "enable-qm=1", "keyint=10s"])
+
+    def test_no_options_at_all_gives_lp_alone(self) -> None:
+        self.assertEqual(self.encopts("spider-verse", preset("")), ["lp=2"])
+
+    def test_an_option_ending_in_lp_is_not_taken_for_it(self) -> None:
+        got = self.encopts("spider-verse", preset("fast-decode-lp=1:lp=4"))
+        self.assertEqual(got, ["fast-decode-lp=1", "lp=2"])
+
+    def test_an_unreadable_preset_leaves_the_encoder_and_keeps_the_audio(
+        self,
+    ) -> None:
+        for path in ("/nonexistent.json", preset(None)):
+            with self.subTest(path):
+                ns = load(FakeHandBrake(SCANS["spider-verse"]), path)
+                args = options(ns["audio_track_arguments"]("/raw", "1"))
+                self.assertNotIn("--encopts", args)
+                self.assertIn("--audio", args)
 
 
 class Command(unittest.TestCase):

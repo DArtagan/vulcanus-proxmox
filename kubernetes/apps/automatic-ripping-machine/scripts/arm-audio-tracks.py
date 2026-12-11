@@ -1,5 +1,5 @@
 # --- _arm_source_patch audio-tracks-code, appended by arm-source-patches.py ----
-"""Each title's audio tracks, named to HandBrake one by one.
+"""Name each title's audio tracks to HandBrake, and a 2160p title's encoder.
 
 The preset selects every audio track, and with that selection HandBrake 1.11
 keeps a Blu-ray lossless track's embedded core as a track of its own, ahead of
@@ -13,6 +13,11 @@ A core and its lossless track are one stream, and HandBrake gives the core an
 id whose low 16 bits are the stream's (`libhb/bd.c`). Its JSON scan leaves ids
 out; its log has them, one line a track in the JSON's order, which a scan of
 every raw copy here (2,146 Blu-ray titles) bore out without exception.
+
+A 2160p title is encoded at a lower level of parallelism than the preset's,
+read from the same per-title scan. HandBrakeCLI applies a preset before any
+option on its command line, wherever the option stands, so this overrides the
+preset's options though it comes before ARM's hb_args import the preset.
 
 `audio_track_arguments` is what the edit to `build_handbrake_command` calls;
 the `_arm_` functions are this module's own. ARM defines no name it shares.
@@ -29,18 +34,74 @@ _ARM_BITRATES = {1: 96, 2: 192, 6: 320, 8: 384}
 # DTS Express shares DTS-HD's, and has no core sharing its stream.
 _ARM_LOSSLESS = (0x40000, 0x2000000)
 _ARM_BD_TITLE = 1
+_ARM_PRESET = "/etc/arm/config/vulcanus-handbrake-preset.json"
+# Above 1080 lines a title is UHD, and its encoder's memory a 2160p film's.
+_ARM_HD_HEIGHT = 1080
+_ARM_LP_2160P = 2
 
 
 def audio_track_arguments(srcpath: str, title: int | str) -> str:
-    """HandBrake's audio options for one title, or "" to leave the preset's.
+    """HandBrake's per-title options: its audio, and a 2160p title's encoder.
 
-    ARM keeps a track's number as a string.
+    "" leaves both to the preset. ARM keeps a track's number as a string.
     """
     try:
-        tracks = _arm_audio_tracks(srcpath, int(title))
+        found = _arm_scan(srcpath, int(title))
+        if found is None:
+            return ""
+        scanned, log = found
+        return _arm_encoder_options(scanned) + _arm_audio_options(scanned, log)
     except Exception:
-        logging.exception("Title %s's audio is left to the preset", title)
+        logging.exception("Title %s's options are left to the preset", title)
         return ""
+
+
+def _arm_encoder_options(scanned: dict) -> str:
+    """SVT-AV1's options for a 2160p title, or "" to leave the preset's.
+
+    At the preset's lp=3 a 2160p film holds 18.6 GiB, over ARM's memory limit;
+    at lp=2, 15.6 GiB. --encopts replaces the preset's options whole, so this is
+    the preset's with lp alone changed. An --encopts in ARM's hb_args, which
+    follow it, would replace this one in turn.
+    """
+    if scanned["Geometry"]["Height"] <= _ARM_HD_HEIGHT:
+        return ""
+    options = _arm_preset_video_options()
+    if options is None:
+        logging.warning(
+            "Title %s is %sp, but the preset's encoder options can't be read; "
+            "left to the preset",
+            scanned["Index"],
+            scanned["Geometry"]["Height"],
+        )
+        return ""
+    parallel = _ARM_LP_2160P
+    options = _arm_re.sub(r"(^|:)lp=\d+", rf"\g<1>lp={parallel}", options)
+    if f"lp={parallel}" not in options.split(":"):
+        options = f"lp={parallel}:{options}" if options else f"lp={parallel}"
+    logging.info(
+        "Title %s is %sp: encoded at SVT-AV1 lp=%s",
+        scanned["Index"],
+        scanned["Geometry"]["Height"],
+        parallel,
+    )
+    return f"--encopts {shlex.quote(options)} "
+
+
+def _arm_preset_video_options() -> str | None:
+    """Return the preset's SVT-AV1 options, or None when they can't be read."""
+    try:
+        with open(_ARM_PRESET) as preset:  # noqa: PTH123 - ARM's Python 3.10
+            (entry,) = _arm_json.load(preset)["PresetList"]
+    except (OSError, ValueError, KeyError):
+        return None
+    options = entry.get("VideoOptionExtra")
+    return options if isinstance(options, str) else None
+
+
+def _arm_audio_options(scanned: dict, log: str) -> str:
+    """HandBrake's audio options for the title, or "" to leave the preset's."""
+    tracks = _arm_audio_tracks(scanned, log)
     if not tracks:
         return ""
     count = len(tracks)
@@ -55,11 +116,8 @@ def audio_track_arguments(srcpath: str, title: int | str) -> str:
     )
 
 
-def _arm_audio_tracks(srcpath: str, title: int) -> list[dict] | None:
-    """Read the title's tracks from its scan, leaving lossless tracks' cores out.
-
-    None when the scan can't be read.
-    """
+def _arm_scan(srcpath: str, title: int) -> tuple[dict, str] | None:
+    """HandBrake's JSON scan of the title, and its log; None when unreadable."""
     scan = subprocess.run(
         [
             cfg.arm_config["HANDBRAKE_LOCAL"],
@@ -76,7 +134,9 @@ def _arm_audio_tracks(srcpath: str, title: int) -> list[dict] | None:
     )
     marker = "JSON Title Set:"
     if marker not in scan.stdout:
-        logging.warning("Title %s has no scan; its audio is left to the preset", title)
+        logging.warning(
+            "Title %s has no scan; its options are left to the preset", title
+        )
         return None
     title_set, _ = _arm_json.JSONDecoder().raw_decode(
         scan.stdout[scan.stdout.index(marker) + len(marker) :].lstrip()
@@ -84,14 +144,22 @@ def _arm_audio_tracks(srcpath: str, title: int) -> list[dict] | None:
     found = [t for t in title_set["TitleList"] if t["Index"] == title]
     if len(found) != 1:
         logging.warning(
-            "The scan has no title %s; its audio is left to the preset", title
+            "The scan has no title %s; its options are left to the preset", title
         )
         return None
-    (scanned,) = found
+    return found[0], scan.stderr
+
+
+def _arm_audio_tracks(scanned: dict, log: str) -> list[dict] | None:
+    """Return the title's audio tracks, lossless tracks' cores left out.
+
+    None when a Blu-ray's log can't pair its tracks with their ids.
+    """
+    title = scanned["Index"]
     tracks = scanned["AudioList"]
     if scanned["Type"] != _ARM_BD_TITLE:
         return tracks
-    ids = _arm_audio_ids(scan.stderr, title)
+    ids = _arm_audio_ids(log, title)
     if ids is None or len(ids) != len(tracks):
         logging.warning(
             "Title %s's scan logs %s audio ids for %s tracks; its audio is left to "

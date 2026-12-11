@@ -203,6 +203,12 @@ spec:
         # whose at-rest p99 is 0.25-0.42s it is below the permanent baseline,
         # and fires ~99% of every day. See docs/talos.md.
         etcdHighCommitDurations: true
+        # Replaced by the cpu-contention group in prometheus-rules.yaml. Load
+        # average counts runnable threads, so on worker-1 it counts ARM's encoder
+        # threads queueing for their own CPUs: 1080p at lp=4 and above holds it
+        # over 2 a core for the whole encode, with every other pod's CPU wait
+        # under 6%.
+        NodeSystemSaturation: true
     # The endpoint is explicit because the chart's default Service selects pods
     # labelled `component: etcd`, and Talos runs etcd as a host service rather
     # than a pod — the selector matches nothing, and a Service with no endpoints

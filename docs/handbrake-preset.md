@@ -4,11 +4,12 @@ ARM transcodes every title it keeps with one custom HandBrake preset,
 `vulcanus-handbrake-preset`. It is the JSON file `vulcanus-handbrake-preset.json`
 in ARM's ConfigMap (`kubernetes/apps/automatic-ripping-machine/config-map.yaml`),
 loaded for DVDs and Blu-rays alike by `--preset-import-file` in `HB_ARGS_DVD`
-and `HB_ARGS_BD`. Three things sit beside it and change what it produces: DVDs
-get a lower CRF from `HB_ARGS_DVD` (*Video encoder*), every title's audio
-tracks are chosen and set by an edit to ARM (*Audio tracks named per title*),
+and `HB_ARGS_BD`. Four things sit beside it and change what it produces: DVDs
+get a lower CRF from `HB_ARGS_DVD` (*Video encoder*), a 2160p title gets a
+lower level of parallelism from an edit to ARM (*Video encoder*), every title's
+audio tracks are chosen and set by that edit (*Audio tracks named per title*),
 and subtitle flags are cleared (*Arguments beside the preset*). This page
-explains every setting in the preset and those three, grouped by what the
+explains every setting in the preset and those four, grouped by what the
 group is for: what the setting does, what is considered good practice, and
 where this preset departs from it. How ARM runs the encode (one at a time, on
 CPUs 1–5 of `piraeus-worker-1`) is in
@@ -143,7 +144,7 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
 | `VideoQualitySlider` | `26` | the CRF for Blu-rays; lower is higher quality and larger. DVDs get 24, from `--quality 24` in `HB_ARGS_DVD` |
 | `VideoPreset` | `4` | SVT-AV1's speed/efficiency trade, 0 slowest to 13 fastest |
 | `VideoTune` | `psnr` | the rate-distortion target; the options below add the perceptual work back |
-| `VideoOptionExtra` | `lp=3:enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s` | options passed to SVT-AV1 as written: the level of parallelism, then HandBrake's own AV1 tuning |
+| `VideoOptionExtra` | `lp=6:enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1:keyint=10s` | options passed to SVT-AV1 as written: the level of parallelism, then HandBrake's own AV1 tuning |
 | `VideoProfile`, `VideoLevel` | `auto` | chosen by the encoder from the stream |
 | `VideoMultiPass`, `VideoTurboMultiPass` | `false` | one pass |
 | `VideoAvgBitrate` | `15000` | unused: only read when `VideoQualityType` is a bitrate |
@@ -222,12 +223,21 @@ The picture is encoded as AV1 by SVT-AV1, at a constant quality.
   grainy DVD shrank 2% and the animated Blu-ray 11%, at 3.9 times the
   encoding time, and on or off looked the same. One preset also serves
   animation and live action, which want different strengths.
-- **`lp=3`** is SVT-AV1's *level of parallelism* (0–6, 0 choosing from the
-  core count). It sets how many threads and pictures in flight the encoder
-  uses, and so its memory; it *"does not indicate the number of threads
-  targeted, nor does it constrain the encoder to run on a certain number of
-  logical processors"* (`Docs/Parameters.md`). CPUs 1–5 run about 80% busy
-  during an encode, so level 3 nearly fills the five CPUs the job is given.
+- **`lp=6`** is SVT-AV1's *level of parallelism* (0–6, 0 choosing from the
+  core count), at its highest. It sets how many threads and pictures in
+  flight the encoder uses, and so its memory; it *"does not indicate the
+  number of threads targeted, nor does it constrain the encoder to run on a
+  certain number of logical processors"* (`Docs/Parameters.md`). Against
+  level 3, on CPUs 1–5, it encodes a 1080p episode 17% faster and a DVD 23%
+  faster, using 4.85 of the five CPUs against 4.07; the files come out the
+  same to the byte, as it changes only the scheduling. A 1080p encode then
+  holds 5.7 GiB.
+  A 2160p title is encoded at **level 2** instead, by the same edit to ARM
+  that names its audio: at level 3 a 4K film holds 18.6 GiB, over ARM's
+  memory limit, and at level 2 15.6 GiB, about 15 hours for the film. Level 1
+  holds 6.1 GiB and takes about 37 hours, which is too slow while discs are
+  waiting to be ripped. The edit passes the preset's own options with `lp`
+  alone changed, as `--encopts` replaces them whole.
 - **Keyframes** fall every 10 s (`keyint=10s`, as HandBrake's own presets
   have it, against SVT-AV1's default of about 5 s), plus one at each chapter
   start, which HandBrake forces in CRF mode (`force_key_frames` in

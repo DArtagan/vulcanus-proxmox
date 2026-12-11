@@ -39,8 +39,10 @@ class Tracks(list):
 class FakeSubprocess:
     """subprocess, answering HandBrake's and lsdvd's commands with fixed output.
 
-    lsdvd's tracks are printed as lsdvd prints them: the title set's number,
-    `vts`, and the frame rate, `fps`, only with -v.
+    lsdvd's output is printed as lsdvd 0.17 prints it, as bytes: libdvdread's
+    warnings first, the device path and label copied in unescaped, and each
+    track's title set number, `vts`, and frame rate, `fps`, only with -v. With
+    `lsdvd_listing` false it prints the warnings alone.
     """
 
     SubprocessError = subprocess.SubprocessError
@@ -50,8 +52,12 @@ class FakeSubprocess:
         self.commands: list[list[str]] = []
         self.outputs: dict[str, str] = {}
         self.lsdvd_tracks: list[dict] = []
+        self.lsdvd_listing = True
+        self.lsdvd_warnings = ""
+        self.lsdvd_label = "PINKY_AND_THE_BRAIN_D2"
+        self.lsdvd_encoding = "utf-8"
 
-    def run(self, cmd: list[str], **_: object) -> types.SimpleNamespace:
+    def run(self, cmd: list[str], **kwargs: object) -> types.SimpleNamespace:
         # As the real one does, before running anything.
         for arg in cmd:
             if not isinstance(arg, str | bytes | os.PathLike):
@@ -60,14 +66,29 @@ class FakeSubprocess:
                 raise TypeError(message)
         self.commands.append(list(cmd))
         if cmd[0] == "lsdvd":
-            tracks = [
-                {k: v for k, v in t.items() if k not in ("vts", "fps") or "-v" in cmd}
-                for t in self.lsdvd_tracks
-            ]
-            stdout = "lsdvd = " + repr({"track": tracks})
+            stdout = self.lsdvd(cmd).encode(self.lsdvd_encoding)
+            if kwargs.get("text"):
+                stdout = stdout.decode()
         else:
             stdout = self.outputs[cmd[0]]
         return types.SimpleNamespace(stdout=stdout, returncode=0)
+
+    def lsdvd(self, cmd: list[str]) -> str:
+        if not self.lsdvd_listing:
+            return self.lsdvd_warnings
+        tracks = [
+            {k: v for k, v in t.items() if k not in ("vts", "fps") or "-v" in cmd}
+            for t in self.lsdvd_tracks
+        ]
+        return (
+            f"{self.lsdvd_warnings}lsdvd = {{\n"
+            f"  'device' : '{cmd[-1]}',\n"
+            f"  'title' : '{self.lsdvd_label}',\n"
+            "  'vmg_id' : 'DVDVIDEO-VMG',\n"
+            "  'provider_id' : 'WARNER HOME VIDEO',\n"
+            f"  'track' : {tracks!r},\n"
+            "}\n"
+        )
 
 
 def load(test: unittest.TestCase, fake: FakeSubprocess | None = None) -> dict:
@@ -475,6 +496,36 @@ class Reading(unittest.TestCase):
             self.assertAlmostEqual(got, ifo * 1001 / 1000)
         self.assertEqual(titles[1]["chapters"][0], 0)
         self.assertAlmostEqual(titles[1]["chapters"][1], 66.4 * 1001 / 1000)
+
+    def test_libdvdreads_warnings_ahead_of_the_listing_are_passed_over(self) -> None:
+        # As it printed them for an image built from IFOs alone.
+        self.fake.lsdvd_warnings = "".join(
+            f"libdvdread: CHECK_VALUE failed in ../src/ifo_read.c:{line} for "
+            f"pgc->{field}_offset == 0\n"
+            for line, field in [
+                (1442, "program_map"),
+                (1443, "cell_playback"),
+                (1444, "cell_position"),
+            ]
+        )
+        self.assertEqual(sorted(self.dvd(25.0)), [1, 2])
+
+    def test_an_apostrophe_in_the_folder_or_the_label_is_passed_over(self) -> None:
+        self.raw = self.raw / "Pinky's Brain"
+        self.raw.mkdir()
+        self.fake.lsdvd_label = "PINKY'S_BRAIN', 'track' : [], 'x' : '"
+        self.assertEqual(sorted(self.dvd(25.0)), [1, 2])
+
+    def test_a_label_that_is_not_utf_8_is_passed_over(self) -> None:
+        self.fake.lsdvd_label = "AMÉLIE"
+        self.fake.lsdvd_encoding = "latin-1"
+        self.assertEqual(sorted(self.dvd(25.0)), [1, 2])
+
+    def test_warnings_with_no_listing_are_refused(self) -> None:
+        self.fake.lsdvd_warnings = "libdvdread: Can't open file VIDEO_TS.IFO.\n"
+        self.fake.lsdvd_listing = False
+        with self.assertRaises(ValueError):
+            self.dvd(25.0)
 
     def test_a_dvd_of_another_frame_rate_is_refused(self) -> None:
         with self.assertRaises(KeyError):
