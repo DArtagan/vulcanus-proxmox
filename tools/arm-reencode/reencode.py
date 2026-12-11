@@ -163,13 +163,38 @@ def transcodes(record: Record | None) -> dict[int, str]:
     }
 
 
+def disc_key(title: dict) -> str:
+    """Return the disc's own name for a recorded title.
+
+    HandBrake's number for a DVD title is its place among the files extracted,
+    which a fresh extraction at another MINLENGTH moves; the disc's own title
+    number and a Blu-ray's playlist stay put.
+    """
+    if title.get("playlist"):
+        return title["playlist"]
+    return f"disc title {title.get('disc_title')}"
+
+
+def transcodes_by_disc(record: Record | None) -> dict[str, tuple[int, str]]:
+    """Return each transcode's HandBrake number and path, by the disc's key."""
+    return {
+        disc_key(title): (title["handbrake_title"], title["transcode"])
+        for title in (record or {}).get("titles") or []
+        if title.get("transcode")
+    }
+
+
 def source(record: Record) -> Path:
-    """Return the path HandBrake reads the job's titles from, as ARM gives it."""
-    folder = Path(record["folder"])
+    """Return what a run encodes from: a Blu-ray's backup or a DVD's image.
+
+    A DVD's titles are extracted afresh from its image on every run, at
+    today's MINLENGTH, as the titles/ of its rip hold only what that day's
+    MINLENGTH kept.
+    """
     if record.get("form") == "bluray-backup":
-        return folder
-    if record.get("form") == "dvd-image":
-        return folder / "titles"
+        return Path(record["folder"])
+    if record.get("form") == "dvd-image" and record.get("image"):
+        return Path(record["image"])
     message = f"a {record.get('form')} raw copy is not re-encoded here"
     raise ValueError(message)
 
@@ -187,22 +212,14 @@ def whole(record: Record) -> list[str]:
     return problems
 
 
-def numbering(record: Record, names: list[str]) -> list[str]:
-    """Return how a DVD's titles/ disagrees with the record's numbering.
+def this_run(log: str, job_id: int) -> str:
+    """Return the part of a job's re-encode log its latest run wrote.
 
-    HandBrake numbers the files of titles/ in byte order of their names, and
-    the record's handbrake_title is that number: a file added or gone renumbers
-    every title after it.
+    Every run of a job appends to the same log.
     """
-    expected = {
-        title["handbrake_title"]: Path(title["extracted"]).name
-        for title in record.get("titles") or []
-        if title.get("handbrake_title")
-    }
-    actual = dict(enumerate(sorted(n for n in names if n.endswith(".mkv")), 1))
-    if expected == actual:
-        return []
-    return [f"titles/ holds {actual}, the record numbers {expected}"]
+    marker = f"reencode.run: Re-encoding job {job_id} from"
+    start = log.rfind(marker)
+    return log if start == -1 else log[log.rfind("\n", 0, start) + 1 :]
 
 
 # --- the log -----------------------------------------------------------------
@@ -444,7 +461,13 @@ def arm_modules() -> SimpleNamespace:
     import arm.config.config as cfg  # noqa: PLC0415
     from arm.models.job import Job  # noqa: PLC0415
     from arm.models.track import Track  # noqa: PLC0415
-    from arm.ripper import arm_ripper, handbrake, logger, utils  # noqa: PLC0415
+    from arm.ripper import (  # noqa: PLC0415
+        arm_ripper,
+        handbrake,
+        logger,
+        makemkv,
+        utils,
+    )
     from arm.ui import app, constants, db  # noqa: PLC0415
 
     return SimpleNamespace(
@@ -453,6 +476,7 @@ def arm_modules() -> SimpleNamespace:
         Track=Track,
         arm_ripper=arm_ripper,
         handbrake=handbrake,
+        makemkv=makemkv,
         logger=logger,
         utils=utils,
         app=app,
@@ -608,10 +632,8 @@ def blockers(arm: SimpleNamespace, job: object, record: Record | None) -> list[s
         srcpath = source(record)
     except ValueError as error:
         return [*problems, str(error)]
-    if not srcpath.is_dir():
+    if not srcpath.exists():
         problems.append(f"{srcpath} is not there")
-    elif record.get("form") == "dvd-image":
-        problems += numbering(record, [p.name for p in srcpath.iterdir()])
     return problems
 
 
@@ -639,7 +661,7 @@ def plan(
         base = config.get(column, getattr(job.config, column))
         config[column] = f"{base} --encopts {shlex.quote(encopts)}"
     return {
-        "srcpath": str(source(record)),
+        "source": str(source(record)),
         "identity": identity,
         "config": config,
         "old": transcodes(record),
@@ -688,7 +710,7 @@ def start(arm: SimpleNamespace, job: object, encopts: str | None = None) -> int:
             stderr=out,
             start_new_session=True,
         )
-    print(f"started job {job.job_id} from {steps['srcpath']}; its output: {output}")
+    print(f"started job {job.job_id} from {steps['source']}; its output: {output}")
     print(f"its state is in {state_path(job.job_id)}")
     return 0
 
@@ -720,6 +742,17 @@ def folders(arm: SimpleNamespace, job: object, stage: str) -> tuple[Path, Path]:
     return scratch, final
 
 
+def extraction(source: str, stage: str) -> Path | None:
+    """Return the folder a DVD's run extracts its titles into, or None.
+
+    Beside titles/, never in it: HandBrake's scan of a folder takes every file
+    in it for a title. titles/ is left as it is until --finish.
+    """
+    if not source.endswith(".iso"):
+        return None
+    return Path(source).parent / f"titles-{stage}"
+
+
 def prepare(arm: SimpleNamespace, job: object, state: dict) -> None:
     """Give the job its identity, today's configuration and a clean record."""
     import psutil  # noqa: PLC0415 - ARM's, in its container only
@@ -744,11 +777,26 @@ def prepare(arm: SimpleNamespace, job: object, state: dict) -> None:
     replace_record(arm, job, fresh_record(state))
 
 
+def extract(arm: SimpleNamespace, job: object, state: dict) -> None:
+    """Extract a DVD's titles from its image, by ARM's own extraction.
+
+    MakeMKV's track rows are not fed to ARM again, as a rip's are: the job
+    keeps those of its rip, and the re-encode's moves go by HandBrake's.
+    """
+    titles = Path(state["extracted_to"])
+    titles.mkdir()
+    # Busy to ARM while MakeMKV runs; a restore puts the job's status back.
+    arm.utils.database_updater({"status": "ripping"}, job)
+    info = arm.makemkv._arm_dvd_info(job, state["source"])  # noqa: SLF001
+    arm.makemkv._arm_extract_dvd(job, state["source"], str(titles), info)  # noqa: SLF001
+
+
 def encode(arm: SimpleNamespace, job: object, state: dict) -> dict[int, str]:
     """Run ARM's transcode and move; return the transcodes recorded."""
     scratch, final = Path(state["scratch"]), Path(state["final"])
     arm.utils.database_updater({"path": str(final)}, job)
-    arm.handbrake.handbrake_all(state["srcpath"], str(scratch), state["log"], job)
+    srcpath = state.get("extracted_to") or state["source"]
+    arm.handbrake.handbrake_all(srcpath, str(scratch), state["log"], job)
     arm.db.session.commit()
     arm.arm_ripper.move_files_post(str(scratch), job)
     left = [p.name for p in scratch.iterdir()]
@@ -780,7 +828,7 @@ def release_drive(job: object) -> None:
 def undo(arm: SimpleNamespace, job: object, state: dict) -> None:
     """Restore the job and remove what its run made."""
     put_back(arm, job, state["saved"])
-    for folder in (state.get("scratch"), state.get("final")):
+    for folder in (state.get("scratch"), state.get("final"), state.get("extracted_to")):
         if folder and Path(folder).is_dir():
             shutil.rmtree(folder)
             print(f"removed {folder}")
@@ -801,7 +849,13 @@ def run(arm: SimpleNamespace, job: object, encopts: str | None = None) -> int:
     }
     scratch, final = folders(arm, job, stage)
     log = log_to(arm, job)
-    state |= {"scratch": str(scratch), "final": str(final), "log": str(log)}
+    extracted_to = extraction(steps["source"], stage)
+    state |= {
+        "scratch": str(scratch),
+        "final": str(final),
+        "log": str(log),
+        "extracted_to": extracted_to and str(extracted_to),
+    }
     write_state(job.job_id, state)
 
     def stop(_signal: int, _frame: object) -> None:
@@ -811,10 +865,12 @@ def run(arm: SimpleNamespace, job: object, encopts: str | None = None) -> int:
     signal.signal(signal.SIGTERM, stop)
     logger = logging.getLogger(__name__)
     try:
-        logger.info("Re-encoding job %s from %s", job.job_id, steps["srcpath"])
+        logger.info("Re-encoding job %s from %s", job.job_id, steps["source"])
         prepare(arm, job, state)
         scratch.mkdir(parents=True)
         final.mkdir(parents=True)
+        if extracted_to:
+            extract(arm, job, state)
         new = encode(arm, job, state)
     except BaseException as error:
         logger.exception("Re-encode of job %s failed; restoring it", job.job_id)
@@ -900,9 +956,12 @@ def check(arm: SimpleNamespace, job: object) -> int:
     if state is None or state.get("phase") not in ("encoded", "checked"):
         print(f"no finished run of job {job.job_id} to check")
         return 1
-    new = transcodes(record_of(arm, job))
-    old = {int(k): v for k, v in state["old"].items()}
-    log = Path(state["log"]).read_text(errors="replace")
+    new = transcodes_by_disc(record_of(arm, job))
+    old = {
+        key: path
+        for key, (_, path) in transcodes_by_disc(state["saved"]["record"]).items()
+    }
+    log = this_run(Path(state["log"]).read_text(errors="replace"), job.job_id)
     by_output = {Path(e["output"]).name: e for e in encodes(log)}
     preset = json.loads(PRESET.read_text())["PresetList"][0]
     context = {
@@ -911,20 +970,22 @@ def check(arm: SimpleNamespace, job: object) -> int:
         "options": state.get("encopts") or preset["VideoOptionExtra"],
     }
     failed = False
-    for number, path in sorted(new.items()):
+    for key, (number, path) in sorted(new.items(), key=lambda item: item[1][0]):
         problems = title_problems(
-            Path(path), old.get(number), by_output.get(Path(path).name), context
+            Path(path), old.get(key), by_output.get(Path(path).name), context
         )
         failed |= bool(problems)
-        print(f"title {number}: {'; '.join(problems) or 'ok'}  {path}")
-    recorded = {Path(path) for path in new.values()}
+        print(f"title {number} ({key}): {'; '.join(problems) or 'ok'}  {path}")
+    recorded = {Path(path) for _, path in new.values()}
     for stray in sorted(set(context["final"].rglob("*.mkv")) - recorded):
         failed = True
         print(f"not recorded: {stray}")
     print(f"titles: {len(new)} now, {len(old)} before")
     print(f"  only before: {sorted(set(old) - set(new))}")
     print(f"  only now:    {sorted(set(new) - set(old))}")
-    for line in re.findall(r"handbrake_all: (Track #\d+ of \d+\. It .*)", log):
+    for line in re.findall(
+        r"handbrake_all: (Track #\d+ of \d+\. (?:It |Length \(\d+\) is less).*)", log
+    ):
         print(f"  {line}")
     if failed:
         print("FAILED")
@@ -956,26 +1017,58 @@ def finish(arm: SimpleNamespace, job: object) -> int:
         if folder.is_dir() and not any(folder.iterdir()):
             folder.rmdir()
             print(f"removed {folder}")
-    # A job keeping its identity takes its old folder's name back, once that
-    # folder is gone. One given a new identity keeps the folder named for it.
-    before, final = Path(state["old_path"]), Path(state["final"])
-    if (
-        not state["identity"]
-        and before != final
-        and before.parent == final.parent
-        and not before.exists()
-    ):
-        final.rename(before)
-        for title in record.get("titles") or []:
-            if title.get("transcode"):
-                title["transcode"] = moved(title["transcode"], final, before)
-        save_record(arm, job, titles=record["titles"])
-        arm.utils.database_updater({"path": str(before)}, job)
-        state["final"] = str(before)
-        print(f"renamed {final} to {before}")
+    take_old_name(arm, job, state)
+    if state.get("extracted_to"):
+        replace_titles(arm, job, Path(state["extracted_to"]))
     state["phase"] = "finished"
     write_state(job.job_id, state)
     return 0
+
+
+def take_old_name(arm: SimpleNamespace, job: object, state: dict) -> None:
+    """Give the new folder the old one's name, once that folder is gone.
+
+    Only for a job keeping its identity; one given a new identity keeps the
+    folder named for it.
+    """
+    before, final = Path(state["old_path"]), Path(state["final"])
+    if (
+        state["identity"]
+        or before == final
+        or before.parent != final.parent
+        or before.exists()
+    ):
+        return
+    final.rename(before)
+    record = record_of(arm, job)
+    for title in record.get("titles") or []:
+        if title.get("transcode"):
+            title["transcode"] = moved(title["transcode"], final, before)
+    save_record(arm, job, titles=record["titles"])
+    arm.utils.database_updater({"path": str(before)}, job)
+    state["final"] = str(before)
+    print(f"renamed {final} to {before}")
+
+
+def replace_titles(arm: SimpleNamespace, job: object, extracted: Path) -> None:
+    """Put a DVD's fresh extraction where its rip's titles were.
+
+    The rip's titles/ is set aside before the fresh one takes its name, and
+    deleted only once the record names the fresh one's files.
+    """
+    titles = extracted.with_name("titles")
+    aside = extracted.with_name(f"{extracted.name}-replaced")
+    if titles.exists():
+        titles.rename(aside)
+    extracted.rename(titles)
+    record = record_of(arm, job)
+    for title in record.get("titles") or []:
+        if title.get("extracted"):
+            title["extracted"] = moved(title["extracted"], extracted, titles)
+    save_record(arm, job, titles=record["titles"])
+    if aside.exists():
+        shutil.rmtree(aside)
+    print(f"replaced {titles} with the fresh extraction")
 
 
 def restore(arm: SimpleNamespace, job: object) -> int:

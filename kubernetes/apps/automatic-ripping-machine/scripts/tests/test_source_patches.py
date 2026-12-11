@@ -806,6 +806,37 @@ class Dvd(Base):
             },
         )
 
+    def test_a_reencode_extracts_again_from_the_image_into_its_own_folder(
+        self,
+    ) -> None:
+        # As reencode.py does: the image listed and extracted at today's
+        # MINLENGTH into a folder beside titles/, and the record's titles
+        # pointed at it, with the drive untouched and ARM's track rows alone.
+        self.backup_dvd()
+        self.fake.commands.clear()
+        seen = len(TrackInfoProcessor.seen)
+        iso = str(self.raw / "Pinky-and-the-Brain_179258877540.iso")
+        fresh = self.raw / "titles-17970"
+        fresh.mkdir()
+        job = make_job(config=types.SimpleNamespace(MINLENGTH="60", MKV_ARGS=""))
+        info = self.ns["_arm_dvd_info"](job, iso)
+        returned = self.ns["_arm_extract_dvd"](job, iso, str(fresh), info)
+        self.assertEqual(returned, str(fresh))
+        self.assertEqual([cmd[0] for cmd in self.fake.commands], ["info", "mkv"])
+        for cmd in self.fake.commands:
+            self.assertIn("--minlength=60", cmd)
+            self.assertIn(f"iso:{iso}", cmd)
+        self.assertEqual(len(TrackInfoProcessor.seen), seen)
+        self.assertEqual(
+            [t["extracted"] for t in self.record()["titles"]],
+            [f"{fresh}/B1_t00.mkv", f"{fresh}/A2_t01.mkv"],
+        )
+        self.assertEqual(
+            sorted(p.name for p in (self.raw / "titles").iterdir()),
+            ["A2_t01.mkv", "B1_t00.mkv"],
+            "the rip's titles/ is left as it was",
+        )
+
     def test_the_record_has_no_titles_until_they_are_extracted(self) -> None:
         self.fake.backup = lambda dest: write_iso(
             dest, self.BLOCKS, size=self.BLOCKS * SECTOR - 1
