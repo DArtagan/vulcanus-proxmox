@@ -180,11 +180,9 @@ TheDiscDB's lengths aren't asked for.
    names TheDiscDB's labels and keeps `01229`, `01230`, `01232` and
    `01233`; afterwards, that the exporter writes the job's manifest again.
    Then recapture its reelbarrow fixture as `manifest-loop`'s spec says.
-3. The 13 Downton series discs queued for re-encode (`preset-reencode`),
-   each now asking TheDiscDB by the hash the tool fills in.
-4. The next Blu-ray TheDiscDB knows, ripped new: its log names TheDiscDB's
+3. The next Blu-ray TheDiscDB knows, ripped new: its log names TheDiscDB's
    labels and OMDb's name, and its labelled short extras are transcoded.
-5. Retire: the permanent facts are already in the docs; delete this spec,
+4. Retire: the permanent facts are already in the docs; delete this spec,
    log the slug.
 
 Done 2026-12-10, job 79's first re-encode under the deployed rule: its
