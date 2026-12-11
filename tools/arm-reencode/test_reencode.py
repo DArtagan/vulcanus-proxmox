@@ -320,16 +320,52 @@ class Record(unittest.TestCase):
         )
         self.assertEqual(reencode.transcodes(None), {})
 
-    def test_a_dvd_is_encoded_from_its_titles_and_a_bluray_from_its_backup(
+    def test_a_dvd_is_encoded_from_its_image_and_a_bluray_from_its_backup(
         self,
     ) -> None:
+        dvd = {**self.DVD, "image": "/root/video/raw/Robin Hood/Robin Hood.iso"}
         self.assertEqual(
-            reencode.source(self.DVD), Path("/root/video/raw/Robin Hood/titles")
+            reencode.source(dvd), Path("/root/video/raw/Robin Hood/Robin Hood.iso")
         )
         bluray = {"folder": "/root/video/raw/Downton Abbey", "form": "bluray-backup"}
         self.assertEqual(reencode.source(bluray), Path("/root/video/raw/Downton Abbey"))
         with self.assertRaises(ValueError):
             reencode.source({"folder": "/r", "form": "mkv-titles"})
+        with self.assertRaises(ValueError, msg="a DVD image with no image named"):
+            reencode.source(self.DVD)
+
+    def test_only_a_dvd_is_extracted_and_beside_its_titles(self) -> None:
+        self.assertEqual(
+            reencode.extraction("/root/video/raw/Robin Hood/Robin Hood.iso", "17"),
+            Path("/root/video/raw/Robin Hood/titles-17"),
+        )
+        self.assertIsNone(reencode.extraction("/root/video/raw/Downton Abbey", "17"))
+
+    def test_transcodes_are_keyed_by_the_discs_own_names(self) -> None:
+        # HandBrake's numbers for a DVD's titles move with what is extracted;
+        # the disc's own title numbers don't.
+        self.assertEqual(
+            reencode.transcodes_by_disc(self.DVD),
+            {
+                "disc title 1": (
+                    3,
+                    f"{COMPLETED}/movies/Robin Hood (2010)/title_3.mkv",
+                ),
+                "disc title 5": (
+                    1,
+                    f"{COMPLETED}/movies/Robin Hood (2010)/extras/title_1.mkv",
+                ),
+            },
+        )
+        bluray = {
+            "titles": [
+                {"handbrake_title": 57, "playlist": "00612.mpls", "transcode": "/a"},
+                {"handbrake_title": 54, "playlist": "00156.mpls", "transcode": None},
+            ]
+        }
+        self.assertEqual(
+            reencode.transcodes_by_disc(bluray), {"00612.mpls": (57, "/a")}
+        )
 
     def test_only_a_copy_that_passed_both_checks_is_whole(self) -> None:
         self.assertEqual(reencode.whole(self.DVD), [])
@@ -342,11 +378,11 @@ class Record(unittest.TestCase):
             ["checks ['sizes'], not sizes and hashes"],
         )
 
-    def test_titles_renumbered_by_a_file_added_are_found(self) -> None:
-        names = ["E2_t01.mkv", "D1_t05.mkv", "E1_t00.mkv", "B3_t04.mkv", "x.txt"]
-        self.assertEqual(reencode.numbering(self.DVD, names), [])
-        self.assertNotEqual(reencode.numbering(self.DVD, ["C.mkv", *names]), [])
-        self.assertNotEqual(reencode.numbering(self.DVD, names[1:]), [])
+    def test_a_check_reads_only_its_own_runs_log(self) -> None:
+        first = "x ARM: INFO: reencode.run: Re-encoding job 78 from /r\nold\n"
+        second = "y ARM: INFO: reencode.run: Re-encoding job 78 from /r\nnew\n"
+        self.assertEqual(reencode.this_run(first + second, 78), second)
+        self.assertEqual(reencode.this_run("no run\n", 78), "no run\n")
 
 
 class OldTranscodes(unittest.TestCase):

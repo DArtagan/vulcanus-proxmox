@@ -141,10 +141,19 @@ def _arm_backup_dvd(job: "Job", rawpath: str) -> str:
 
     titles = os.path.join(rawpath, "titles")
     os.makedirs(titles)
+    info = _arm_dvd_info(job, iso)
     # D14's patches match on MakeMKV's track rows, which ARM otherwise reads
     # from the drive.
     tracks = TrackInfoProcessor(job, None)
-    found = {}
+    for message in info:
+        # ARM offers no public way to feed it messages read elsewhere.
+        tracks._process_message(message)  # noqa: SLF001
+    tracks._add_track()  # noqa: SLF001
+    return _arm_extract_dvd(job, iso, titles, info)
+
+
+def _arm_dvd_info(job: "Job", iso: str) -> list:
+    # MakeMKV's listing of the image's titles of MINLENGTH or more.
     info = [
         "info",
         "--cache=1",
@@ -152,15 +161,22 @@ def _arm_backup_dvd(job: "Job", rawpath: str) -> str:
         f"iso:{iso}",
         f"--minlength={job.config.MINLENGTH}",
     ]
-    for message in run(
-        info, OutputType.CINFO | OutputType.SINFO | OutputType.TCOUNT | OutputType.TINFO
-    ):
-        # ARM offers no public way to feed it messages read elsewhere.
-        tracks._process_message(message)  # noqa: SLF001
+    return list(
+        run(
+            info,
+            OutputType.CINFO | OutputType.SINFO | OutputType.TCOUNT | OutputType.TINFO,
+        )
+    )
+
+
+def _arm_extract_dvd(job: "Job", iso: str, titles: str, info: list) -> str:
+    # Each title `info` lists, extracted from the image into `titles`, an empty
+    # folder, and recorded as the raw copy's titles. A re-encode extracts again
+    # from the image into a folder of its own, at the MINLENGTH of its day.
+    found = {}
+    for message in info:
         if isinstance(message, TInfo):
             found.setdefault(message.tid, {})[message.id] = message.value
-    tracks._add_track()  # noqa: SLF001
-
     cmd = ["mkv"]
     cmd += shlex.split(job.config.MKV_ARGS)
     cmd += [

@@ -100,14 +100,21 @@ re-encoded like the other six.
 `tools/arm-reencode/reencode.py`, one job a call, run from a checkout with
 kubectl: it copies itself into ARM's container and runs there. It
 refuses unless ARM is idle (no HandBrake, no MakeMKV, no unfinished job), the
-job is one of the 21 and successful, and its raw copy passed both checks and,
-for a DVD, `titles/` still numbers as its record does. A run then:
+job is one of the 21 and successful, and its raw copy passed both checks. A
+run then:
 - gives the job today's `HB_ARGS_DVD` and `HB_ARGS_BD`, which every job here
   holds from before the preset, as ARM reads its job's own copy of the
   configuration, and for a Downton series disc the identity above;
 - clears the job's HandBrake tracks and the record's comparison, since
   `handbrake_all` adds a track per title its scan finds and encodes every
   HandBrake track the job has;
+- for a DVD, extracts its titles again from its image with ARM's own
+  extraction, at today's `MINLENGTH`, into a folder of its own beside
+  `titles/`: the rip's `titles/` holds only what that day's `MINLENGTH` kept,
+  seven minutes before 2026-12-08 and a minute since, and HandBrake's numbers
+  for a DVD's titles follow what was extracted, so the record's are rewritten
+  with it. `--check` matches a title to its old transcode by the disc's own
+  title number, or a Blu-ray's playlist, for that reason;
 - calls ARM's own `handbrake_all` into a scratch folder under `transcode/`,
   then `move_files_post` into a completed folder of its own, beside the old,
   so the skip, the audio edit and the record's `transcode` paths are ARM's
@@ -121,7 +128,8 @@ restores it, and `--restore` does the same for one killed outright, so a
 SIGTERM from a roll of ARM's pod leaves the job as it was. `--check` runs the
 checks below, and `--finish` deletes the old transcodes, never a file another
 successful job's record names, and where the job's identity is unchanged
-gives the new folder the old one's name back.
+gives the new folder the old one's name back. For a DVD it then puts the
+fresh extraction in `titles/`'s place.
 
 A running disc is looked at within every 50 minutes, Will's ask:
 `--watch` waits up to 45 minutes, returning early when the run ends, and
@@ -153,6 +161,19 @@ out, Spanish and French 5.1 and both English stereo tracks kept, 20 chapters
 as before, the duration to the millisecond, and the film at 2.5 GB against
 2.2 GB. Its main feature now keeps its `title_57.mkv` name. Next are the 2019
 film and the Downton series discs, from job 79.
+
+**Redone for the one-minute `MINLENGTH` and TheDiscDB's labels.** ARM's
+`MINLENGTH` fell from seven minutes to one on 2026-12-08, and its choice of
+titles takes TheDiscDB's labels where TheDiscDB knows the disc (*Which short
+titles* and *Titles that repeat other titles* in
+`docs/automatic-ripping-machine.md`). Will, 2026-12-11: *"we probably need
+to re-process all of the re-encodes we already did (except for 79)"*. Job 79
+was redone with both on 2026-12-10. *A New Era* (job 78) is redone from
+2026-12-11; TheDiscDB doesn't know its disc. The six DVDs gain their short
+titles only by a fresh extraction, which the tool does from 2026-12-11; their
+ISOs hold 1–7-minute titles their rips left out, by MakeMKV's listing at a
+minute: job 89 two (77 s, 144 s), 90 one (77 s), 91 one (77 s), 92 six (77 s
+to 383 s), 88 one (102 s), 87 seven (65 s to 190 s).
 
 Encoding speed, measured under the current preset on CPUs 1–5: a DVD episode
 about 35 fps, about 0.9 minutes of encoding a minute of video; a DVD film
