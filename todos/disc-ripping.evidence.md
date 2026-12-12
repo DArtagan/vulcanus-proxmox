@@ -4105,3 +4105,38 @@ having refreshed `talos_worker_1`, and would replace
 configuration." So the VM's 24 GiB, set by `qm set` on 2026-12-08, matches
 `terraform/main.tf`. The GitHub token and the kubeconfig are outside this
 spec.
+
+### 2026-12-12 — jobs 117–119: an undecryptable UHD disc, and a title the share refused
+
+Neither failure was the drive: MakeMKV reached `Using LibreDrive mode` on both
+discs, and no `ata4` line was logged.
+
+**Jobs 117 and 118, *Spider-Man: Across the Spider-Verse* (4K UHD).** Both
+opened the disc, began the backup, and stopped on `MSG:3303 The volume key is
+unknown for this disc - video can't be decrypted`. MakeMKV saved
+`/root/.MakeMKV/MKB20_v77_SPIDER_MAN_ACROSS_SPIDER_VERSE_0813.tgz`, an AACS
+dump of a version-77 media key block. The key-stage failure phase 4's plan
+predicted for newer AACS 2.0 titles; job 113's disc had decrypted. Not the
+network: a capture of `/proc/net/tcp` through a `makemkvcon info` showed
+MakeMKV complete a TCP connection to its server, 185.98.5.112:443, and
+`MSG:3339 ... downloading is disabled or failed` also appeared on job 113,
+which decrypted. The pod has no IPv6 route, but MakeMKV connected over IPv4.
+
+**Job 119, *Field of Dreams* (DVD).** `setup_rawpath` failed: `Couldn't
+create the base file path: /root/video/raw/Field of Dreams . Probably a
+permissions error`. The CRC64 database's entry for the disc, `478da2dd54fab4f4`,
+gives the title as `Field of Dreams ` with a trailing space, and
+`arm-identify.py`'s `_arm_from_crc64` let it stand as stored. The SMB share
+refuses a name ending in a space: `mkdir` of a test folder so named returned
+`Input/output error`. Jobs 30, 31 and 60 got the same database answer and were
+named `Field-of-Dreams`, because ARM's own path then ran an OMDb search whose
+`update_job` cleaned the title (`Webservice successful. New title is
+Field-of-Dreams`, 2026-09-19); the CRC64 route added on 2026-12-05 skips that
+search. ARM's `clean_for_filename` turns an outer space into a hyphen
+(`'Field of Dreams '` -> `'Field-of-Dreams-'`, read in the pod), so the fix
+strips the title first, then cleans it. A test with the disc's own entry fails
+on the old code and passes on the new.
+
+*Field of Dreams* also carries only two titles of 60 s or more (job 60's
+track table), so it cannot exercise the lsdvd reader, which reads a DVD only
+at three or more.
