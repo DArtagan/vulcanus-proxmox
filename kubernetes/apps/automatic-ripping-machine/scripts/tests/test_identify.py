@@ -614,6 +614,21 @@ class Choosing(unittest.TestCase):
         self.assertEqual(named(arm.dvd("WILLY_WONKA"))[0], "tt0067992")
         self.assertEqual(arm.requests, [])
 
+    def test_the_crc64_databases_title_is_made_a_folder_name(self) -> None:
+        # Its entry for Field of Dreams' DVD, as job 119 read it. The share
+        # refuses a folder whose name ends in a space.
+        crc = {
+            "title": "Field of Dreams ",
+            "year": "1989",
+            "video_type": "movie",
+            "imdb_id": "tt0097351",
+        }
+        arm = Arm(self, crc=crc)
+        job = arm.dvd("FIELD")
+        self.assertEqual(named(job), ("tt0097351", "movie", "Field-of-Dreams"))
+        self.assertEqual(job.title_auto, "Field-of-Dreams")
+        self.assertEqual(arm.requests, [])
+
 
 class Episodes(unittest.TestCase):
     """A series whose episodes can't be an episodic DVD's is refused."""

@@ -493,9 +493,16 @@ def _arm_thediscdb_item(content_hash: str) -> dict | None:
 
 def _arm_from_crc64(job: "Job") -> bool:
     # identify_dvd has asked the CRC64 database, which named the job if it knew
-    # the disc. Nothing else names it before this.
+    # the disc. Nothing else names it before this. Its title is stored as
+    # users typed it, and the share refuses a folder whose name ends in a
+    # space: Field of Dreams' entry, "Field of Dreams ", failed job 119's raw
+    # folder. Stripped first, as clean_for_filename turns an outer space into
+    # a hyphen.
     if job.hasnicetitle:
-        logging.info("The CRC64 database's answer stands")
+        title = utils.clean_for_filename(str(job.title).strip())
+        if title != job.title:
+            utils.database_updater({"title": title, "title_auto": title}, job)
+        logging.info("The CRC64 database's answer stands: %s", title)
         return True
     return False
 

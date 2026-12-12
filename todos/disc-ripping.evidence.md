@@ -4068,3 +4068,92 @@ with `HOME=/root` runs and offers 2.1.0. D15 again, through the one way to
 start a job the wrapper's export does not cover; `armui.sh` now exports
 `HOME=/root` too. **To verify after the deploy:** a manual start from the UI
 logs no `MSG:5021`, and its `makemkvcon` runs registered.
+
+### 2026-12-11 — *Cowboy Bebop* D4 on its third try, `lp=6` in a real job, and `tofu plan`
+
+**Job 115, 2026-12-10, `fail`.** Started by closing the tray from vulcanus at
+Will's direction (`eject -t /dev/sr0`, 05:09 UTC): the wrapper's normal path,
+the drive held by no stale job, and MakeMKV registered (LibreDrive mode, the
+backup begun 05:19). From 05:23 to 05:28 the kernel logged 16 `L-EC
+uncorrectable` reads at 8 sectors, three of them, 85235456, 85242880 and
+85243392, exactly job 112's, the rest within 50,000 of job 112's cluster near
+84.87 M. MakeMKV failed on `00019.m2ts` at 05:26 and ARM ended the job at
+05:58. Left at Will's direction; its 1.4 GB partial `raw/Cowboy-Bebop` stays,
+as does job 112's `raw/Perfect-Cowboy_179653782593`.
+
+**Job 116, 2026-12-11, `success`.** The same disc, a third time: no `MSG:2003`,
+the backup checked complete, sizes and hashes passed, six titles transcoded.
+
+> **Wrong — corrected 2026-12-11.** After job 115 this was called damage in
+> the data layer that cleaning cannot fix. Job 116 read the whole disc. The
+> same sectors failing twice is still a marginal region, not the drive, but
+> it is readable on some passes.
+
+**`lp=6` in a real job.** Job 116 was the first ARM job on the `lp=6`
+preset: HandBrake's `+ options:` line began `lp=6` on all six titles, at
+10.5–13.2 fps. ARM's container peaked at 4.88 cores; the worst wait of any
+other container on worker-1 over the transcode was 4.3%. No `cpu-contention`
+alert fired in the two days to 2026-12-11 20:00. `RipperRestarted` fired after
+each deploy and pod start (12-10 03:08, 07:36, 17:11; 12-11 19:40), as its
+hour after a start is designed to.
+
+**`tofu plan`**, from the main checkout, 2026-12-11. In full it stops on
+`401 Bad credentials` from the GitHub provider's `data.github_repository`,
+having refreshed `talos_worker_1`, and would replace
+`local_sensitive_file.kubeconfig`, its content changed. Targeted at
+`module.talos_worker_1`: "No changes. Your infrastructure matches the
+configuration." So the VM's 24 GiB, set by `qm set` on 2026-12-08, matches
+`terraform/main.tf`. The GitHub token and the kubeconfig are outside this
+spec.
+
+### 2026-12-12 — jobs 117–119: an undecryptable UHD disc, and a title the share refused
+
+Neither failure was the drive: MakeMKV reached `Using LibreDrive mode` on both
+discs, and no `ata4` line was logged.
+
+**Jobs 117 and 118, *Spider-Man: Across the Spider-Verse* (4K UHD).** Both
+opened the disc, began the backup, and stopped on `MSG:3303 The volume key is
+unknown for this disc - video can't be decrypted`. MakeMKV saved
+`/root/.MakeMKV/MKB20_v77_SPIDER_MAN_ACROSS_SPIDER_VERSE_0813.tgz`, an AACS
+dump of a version-77 media key block. The key-stage failure phase 4's plan
+predicted for newer AACS 2.0 titles; job 113's disc had decrypted. A capture
+of `/proc/net/tcp` through a `makemkvcon info` showed MakeMKV complete a TCP
+connection to its server, 185.98.5.112:443, over IPv4 (the pod has no IPv6
+route).
+
+> **Wrong — corrected 2026-12-12.** That was first written up as ruling out
+> the network. A completed connection is not a completed download: every SDF
+> and HK download has logged `MSG:3339 ... disabled or failed` since job 115
+> (2026-12-10), where jobs 87 and *Cowboy Bebop* D1 and D3 downloaded. Job 113
+> decrypted only because its key needed no new HK. The forum's thread
+> *Automatic HK downloading is disabled or failed* (t=36993) has users
+> reporting the same failure from 2026-11-27 to 2026-12-09, one on 2.1.0 with
+> his own network ruled out, so a fault at MakeMKV's end is likely, not
+> established.
+
+Research, 2026-12-12, on the forum: each `MKB20_v77_<title>_XXXX.tgz` suffix is
+a different key (*Fixing Volume Key is Unknown*, t=24711, which also names
+`svq@makemkv.com` for dumps and says a key arrives in a later HK, with no
+reply). For this film, suffixes 98F2, 0812 and C8EE were submitted and working
+by 2023-09-06 (t=31765); 0813, this disc's, appears nowhere in that thread. The
+forum's fallback for keys MakeMKV lacks is the public `KEYDB.cfg`, read from
+`~/.MakeMKV/`.
+
+**Job 119, *Field of Dreams* (DVD).** `setup_rawpath` failed: `Couldn't
+create the base file path: /root/video/raw/Field of Dreams . Probably a
+permissions error`. The CRC64 database's entry for the disc, `478da2dd54fab4f4`,
+gives the title as `Field of Dreams ` with a trailing space, and
+`arm-identify.py`'s `_arm_from_crc64` let it stand as stored. The SMB share
+refuses a name ending in a space: `mkdir` of a test folder so named returned
+`Input/output error`. Jobs 30, 31 and 60 got the same database answer and were
+named `Field-of-Dreams`, because ARM's own path then ran an OMDb search whose
+`update_job` cleaned the title (`Webservice successful. New title is
+Field-of-Dreams`, 2026-09-19); the CRC64 route added on 2026-12-05 skips that
+search. ARM's `clean_for_filename` turns an outer space into a hyphen
+(`'Field of Dreams '` -> `'Field-of-Dreams-'`, read in the pod), so the fix
+strips the title first, then cleans it. A test with the disc's own entry fails
+on the old code and passes on the new.
+
+*Field of Dreams* also carries only two titles of 60 s or more (job 60's
+track table), so it cannot exercise the lsdvd reader, which reads a DVD only
+at three or more.

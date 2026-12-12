@@ -606,40 +606,35 @@ just ripped the old way (evidence, 2026-10-21):
 
 ## Phase 4 — 4K UHD Blu-ray
 
-**Where it stands, 2026-12-09.** Job 113, *Into the Spider-Verse*, is finished:
+**Where it stands, 2026-12-11.** Job 113, *Into the Spider-Verse*, is finished:
 ripped, its transcode OOM-killed at the pod's 8 GiB, then re-encoded from its
-raw copy at `lp=2` and checked. The 2026-12-06 to 2026-12-09 evidence entries
-have the measurements.
+raw copy at `lp=2` and checked. Everything built for it is deployed. The
+2026-12-06 to 2026-12-11 evidence entries have the measurements.
 
 - **Decided 2026-12-06** (Will): "I do want UHD films stored as AV1." Not a
   remux, and not left for a hypothetical later choice.
 - **Decided 2026-12-09** (Will): UHD at `lp=2` for now; `lp=1`, at about two
   days a disc, perhaps once the backlog is ripped, to release memory.
 - **`lp` is SVT-AV1's level of parallelism**, 0 to 6: how many threads and
-  picture buffers it makes, not how many cores it may use. The preset's
-  `VideoOptionExtra` sets `lp=3`.
-- **Measured, the whole film:** `lp=3` 18.6 GiB; `lp=2` 15.6 GiB across the
+  picture buffers it makes, not how many cores it may use. The preset sets
+  `lp=6` for 1080p and DVD; the audio edit gives a 2160p title `lp=2`.
+- **Measured, the whole 4K film:** `lp=3` 18.6 GiB; `lp=2` 15.6 GiB across the
   job, 3.3 of ARM's 5 cores, the film in 14.7 h and the disc in 18.4 h; `lp=1`
   6.1 GiB, 1.3 cores, the film ~37 h.
-- **Sizes, deployed with PR #54:** worker-1 24 GiB, ARM's limit 18Gi, which a
-  4K film at `lp=3` does not fit.
-- **Built, not yet deployed: a 2160p title is encoded at `lp=2`**, by the
-  audio edit, which reads each title's scan already. It passes the preset's
-  options with `lp` alone changed. **To verify after the deploy:** the next
-  UHD disc's job log has `is 2160p: encoded at SVT-AV1 lp=2`, and HandBrake's
-  `+ options:` line begins `lp=2`.
-- **Built, not yet deployed: the preset at `lp=6` for 1080p and DVD**, 17%
-  and 23% faster than `lp=3` to the same byte (Will, 2026-12-09: "we should be
-  targetting lp=6, as long as we can find a remedy for the alerts"). **To
-  verify after the deploy:** the next Blu-ray's `+ options:` begins `lp=6`.
-- **Built, not yet deployed: the `cpu-contention` alerts**, replacing the
-  chart's `NodeSystemSaturation`, which `lp` 4 and above trips on every 1080p
-  encode. Backtested silent over 30 days and able to fire. **To verify after
-  the deploy:** the three rules load (`kubectl get prometheusrule
-  cpu-contention`) and `NodeSystemSaturation` is gone from Prometheus' rules;
-  the first 1080p job at `lp=6` raises no Pushover.
-- Job 112's disc, *Cowboy Bebop* D4, is with Will's brother to clean and
-  re-rip.
+- **Sizes:** worker-1 24 GiB, ARM's limit 18Gi, which a 4K film at `lp=3`
+  does not fit. `tofu plan` on `talos_worker_1` shows no change (2026-12-11).
+- **Verified in a real job:** `lp=6` on 1080p (job 116), and the
+  `cpu-contention` alerts, silent through it.
+- **The one check left: the first UHD disc through ARM's own path.** Its job
+  log has `is 2160p: encoded at SVT-AV1 lp=2`, HandBrake's `+ options:` line
+  begins `lp=2`, its film lands above `extras/`, and it stays under 18Gi. Then
+  this phase is done and its account moves into
+  `docs/automatic-ripping-machine.md`. Will is starting one.
+- **Waiting with it: a DVD of three or more titles** logs no `Transcoding
+  every title`, for the lsdvd reader; Will is starting *Field of Dreams*.
+- **Not waited for: a manual start from the UI** (Will, 2026-12-11: "It's
+  unlikely to come anytime soon"). `HOME=/root` is read from the running UI's
+  environment, which is what a manual start's job inherits.
 
 What follows is the plan as written before the first UHD disc.
 
