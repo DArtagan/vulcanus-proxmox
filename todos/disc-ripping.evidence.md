@@ -4116,11 +4116,28 @@ opened the disc, began the backup, and stopped on `MSG:3303 The volume key is
 unknown for this disc - video can't be decrypted`. MakeMKV saved
 `/root/.MakeMKV/MKB20_v77_SPIDER_MAN_ACROSS_SPIDER_VERSE_0813.tgz`, an AACS
 dump of a version-77 media key block. The key-stage failure phase 4's plan
-predicted for newer AACS 2.0 titles; job 113's disc had decrypted. Not the
-network: a capture of `/proc/net/tcp` through a `makemkvcon info` showed
-MakeMKV complete a TCP connection to its server, 185.98.5.112:443, and
-`MSG:3339 ... downloading is disabled or failed` also appeared on job 113,
-which decrypted. The pod has no IPv6 route, but MakeMKV connected over IPv4.
+predicted for newer AACS 2.0 titles; job 113's disc had decrypted. A capture
+of `/proc/net/tcp` through a `makemkvcon info` showed MakeMKV complete a TCP
+connection to its server, 185.98.5.112:443, over IPv4 (the pod has no IPv6
+route).
+
+> **Wrong — corrected 2026-12-12.** That was first written up as ruling out
+> the network. A completed connection is not a completed download: every SDF
+> and HK download has logged `MSG:3339 ... disabled or failed` since job 115
+> (2026-12-10), where jobs 87 and *Cowboy Bebop* D1 and D3 downloaded. Job 113
+> decrypted only because its key needed no new HK. The forum's thread
+> *Automatic HK downloading is disabled or failed* (t=36993) has users
+> reporting the same failure from 2026-11-27 to 2026-12-09, one on 2.1.0 with
+> his own network ruled out, so a fault at MakeMKV's end is likely, not
+> established.
+
+Research, 2026-12-12, on the forum: each `MKB20_v77_<title>_XXXX.tgz` suffix is
+a different key (*Fixing Volume Key is Unknown*, t=24711, which also names
+`svq@makemkv.com` for dumps and says a key arrives in a later HK, with no
+reply). For this film, suffixes 98F2, 0812 and C8EE were submitted and working
+by 2023-09-06 (t=31765); 0813, this disc's, appears nowhere in that thread. The
+forum's fallback for keys MakeMKV lacks is the public `KEYDB.cfg`, read from
+`~/.MakeMKV/`.
 
 **Job 119, *Field of Dreams* (DVD).** `setup_rawpath` failed: `Couldn't
 create the base file path: /root/video/raw/Field of Dreams . Probably a
