@@ -313,7 +313,8 @@ def video_problems(job: dict, disctype: str, video_options: str) -> list[str]:
 def chosen_problems(encode: dict, chosen: list[int]) -> list[str]:
     """Return how the audio the edit chose departs from what it should be."""
     if not chosen:
-        return ["the audio was left to the preset"]
+        # A title with no audio, such as a disclaimer card, has none to name.
+        return ["the audio was left to the preset"] if encode["tracks"] else []
     problems = []
     listed = encode["job"]["Audio"]["AudioList"]
     if [entry["Track"] + 1 for entry in listed] != chosen:

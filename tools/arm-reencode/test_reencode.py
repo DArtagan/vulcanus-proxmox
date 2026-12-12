@@ -146,6 +146,18 @@ class Encode(unittest.TestCase):
         )
         self.assertIn("the audio was left to the preset", problems)
 
+    def test_a_title_with_no_audio_needs_none_named(self) -> None:
+        # A New Era's title 1, a disclaimer card: its scan lists no audio, so
+        # the edit names none and HandBrake encodes none.
+        log = (
+            "Sending command: nice HandBrakeCLI -i /r -o '/t/title_1.mkv' -t 1"
+            " --preset-import-file p.json >> l 2>&1\n" + scan() + job([], [])
+        )
+        problems = reencode.encode_problems(
+            reencode.encodes(log)[0], "bluray", OPTIONS, []
+        )
+        self.assertEqual(problems, [])
+
     def test_a_downmixed_or_unflagged_first_track_is_found(self) -> None:
         encode = self.encode("2,3", "320,192", [2, 3])
         streams = [stream(2), stream(2, default=True)]

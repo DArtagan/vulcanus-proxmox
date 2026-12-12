@@ -168,8 +168,14 @@ titles takes TheDiscDB's labels where TheDiscDB knows the disc (*Which short
 titles* and *Titles that repeat other titles* in
 `docs/automatic-ripping-machine.md`). Will, 2026-12-11: *"we probably need
 to re-process all of the re-encodes we already did (except for 79)"*. Job 79
-was redone with both on 2026-12-10. *A New Era* (job 78) is redone from
-2026-12-11; TheDiscDB doesn't know its disc. The six DVDs gain their short
+was redone with both on 2026-12-10. *A New Era* (job 78) was redone
+2026-12-11, its first attempt killed at 33% by a release that rolled ARM's
+pod and restored by the tool. TheDiscDB doesn't know its disc, so every title
+of a minute or more was kept: 10 against 3, the film and the two featurettes
+as before, plus four short featurettes (111, 113, 115, 116: 142–249 s,
+behind-the-scenes and interviews) and three pieces of junk, the multilingual
+interview disclaimer (title 1, five seconds of one card repeated to 330) and
+two menu loops (54, 55, about a minute each). The six DVDs gain their short
 titles only by a fresh extraction, which the tool does from 2026-12-11; their
 ISOs hold 1–7-minute titles their rips left out, by MakeMKV's listing at a
 minute: job 89 two (77 s, 144 s), 90 one (77 s), 91 one (77 s), 92 six (77 s
