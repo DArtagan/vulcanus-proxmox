@@ -4189,3 +4189,26 @@ container had every build dependency. A disc-less `info` in a throwaway
 `HOME` holding ARM's registration key ran registered: `MakeMKV v2.1.0
 linux(x64-release) started`, no `MSG:5021`. Not yet run against the disc.
 Build and probe scripts in `captures/makemkv/`.
+
+### 2026-12-12 — *Across the Spider-Verse* decrypts with the public KEYDB, on 1.18.4 as on 2.1.0
+
+Job 121, the disc put in again at 23:16 UTC. Staged in the pod beforehand,
+both lost to the next restart: MakeMKV 2.1.0 in `/tmp/mkv210`, and the FindVUK
+English `KEYDB.cfg` (SHA-256 `eb47202a…4a9c`, holding the disc's ID
+`41E95C0E…74EA4E4`) in `/root/.MakeMKV/`, where ARM's own MakeMKV reads its
+data. During ARM's manual wait, `captures/makemkv/window-test.sh` ran 2.1.0
+twice in throwaway `HOME`s, each starting only with time to finish before the
+wait ended:
+
+- **2.1.0 alone:** LibreDrive mode, then `MSG:3348 The AACS dump file
+  "…MKB20_v77_Spider-Man-_Across_The_Spider-Verse_0813.tgz" was successfully
+  sent for analysis` and `MSG:3303 The volume key is unknown`. 2.1.0 submits
+  a dump itself, which 1.18.4 never did; the dump is kept in
+  `/root/logs/mkv210-window-121/`. Its key download still failed silently.
+- **2.1.0 with `KEYDB.cfg`:** no `MSG:3303`; it loaded the content hash table,
+  started BD-J's Java runtime, and listed 6 titles.
+
+**ARM's job, on 1.18.4 with `KEYDB.cfg`**, began its backup at 23:26 and was
+past `Loaded content hash table` by 23:26:36, where jobs 117 and 118 had
+stopped on the volume key. So 1.18.4 reads a `KEYDB.cfg` from `~/.MakeMKV/`;
+its absence from the obfuscated binary's strings meant nothing.
