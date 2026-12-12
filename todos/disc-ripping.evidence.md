@@ -4157,3 +4157,35 @@ on the old code and passes on the new.
 *Field of Dreams* also carries only two titles of 60 s or more (job 60's
 track table), so it cannot exercise the lsdvd reader, which reads a DVD only
 at three or more.
+
+### 2026-12-12 — the public KEYDB has this disc; MakeMKV 2.1.0 built in the pod
+
+**The disc's ID**, the SHA-1 of `AACS/Unit_Key_RO.inf` from job 118's dump
+(`MKB20_v77_SPIDER_MAN_ACROSS_SPIDER_VERSE_0813.tgz`, 234,026 bytes, SHA-256
+`907b9a2b…5faf`, copied off the pod for Will to mail to `svq@makemkv.com`), is
+`41E95C0E2246C46372228733AE819222574EA4E4`.
+
+**The FindVUK online database** (`fvonline-db.bplaced.net`, English
+`keydb.cfg`, downloaded 2026-12-12, 192,135 lines, 67 MB) has one entry for
+that ID: `SPIDER_MAN_ACROSS_SPIDER_VERSE (… - 4K Ultra HD)`, dated
+2023-06-30, carrying M, I, V and U fields. So a key exists publicly for this
+pressing, which MakeMKV's own HK lacks. Kept under `captures/keydb/`, out of
+git: a file of decryption keys has no place in a public repository. Whether
+MakeMKV reads a `KEYDB.cfg` from `~/.MakeMKV/`, as the forum says, is
+unverified here: the string appears in none of 1.18.4's binaries, which
+obfuscate their strings, so that proves nothing either way.
+
+**Debug logging** (`app_ShowDebug = "1"` in a throwaway `settings.conf`):
+MakeMKV logs `Debug logging enabled` and then only obfuscated lines
+(`DEBUG: Code 1 at .hEg&3ZHL…`), meant for its author. It cannot say here why
+the downloads fail.
+
+**MakeMKV 2.1.0, built in the pod into `/tmp/mkv210`**, beside ARM's 1.18.4 in
+`/usr/local`, which is untouched; lost when the pod restarts. Verified as
+arm-dependencies' `install_makemkv.sh` does: the checksum list's signature
+good from MakeMKV's key `2ECF 2330 5F1F C0B3 2001 6733 94E3 083A 1804 2697`,
+then `makemkv-oss-2.1.0.tar.gz` and `makemkv-bin-2.1.0.tar.gz` both OK. The
+container had every build dependency. A disc-less `info` in a throwaway
+`HOME` holding ARM's registration key ran registered: `MakeMKV v2.1.0
+linux(x64-release) started`, no `MSG:5021`. Not yet run against the disc.
+Build and probe scripts in `captures/makemkv/`.
