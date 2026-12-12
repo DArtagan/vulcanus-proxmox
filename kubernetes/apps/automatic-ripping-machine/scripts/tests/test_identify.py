@@ -382,7 +382,7 @@ class TheDiscDB(unittest.TestCase):
         arm = Arm(self, content_hash="0" * 32, discdb=OSError("unreachable"), crc=crc)
         job = arm.dvd("WILLY_WONKA")
         self.assertEqual(named(job), ("tt0067992", "movie", "Willy-Wonka"))
-        self.assertEqual(arm.requests, [])
+        self.assertEqual(arm.requests, [{"i": "tt0067992"}])
 
     def test_a_disc_without_a_hash_is_not_asked_of_it(self) -> None:
         arm = Arm(self, discdb=AssertionError("asked"))
@@ -535,6 +535,18 @@ class Searching(unittest.TestCase):
 # --- choosing a result --------------------------------------------------------
 
 
+# The CRC64 database's entry for job 120's Field of Dreams DVD, as identify_dvd
+# stores it: poster_img is the string "None".
+FIELD_OF_DREAMS_CRC64 = {
+    "title": "Field of Dreams ",
+    "year": "1989",
+    "video_type": "movie",
+    "imdb_id": "tt0097351",
+    "poster_url": "None",
+    "poster_url_auto": "None",
+}
+
+
 class Choosing(unittest.TestCase):
     def test_a_match_is_taken_from_anywhere_in_the_results(self) -> None:
         arm = Arm(
@@ -598,6 +610,12 @@ class Choosing(unittest.TestCase):
         )
         self.assertIsNone(named(arm.dvd("IP_MAN_2", year=2011)))
 
+    def test_a_search_result_with_no_poster_has_none(self) -> None:
+        # OMDb's search gives "N/A" for a work it has no poster for.
+        ip_man_2 = {**result("Ip Man 2", "2011", "movie", "tt1386932"), "Poster": "N/A"}
+        arm = Arm(self, ({"s": "IP_MAN_2"}, search(ip_man_2)))
+        self.assertIsNone(arm.dvd("IP_MAN_2", year=2011).poster_url)
+
     def test_a_result_of_the_discs_own_year_is_kept(self) -> None:
         ip_man_2 = result("Ip Man 2", "2011", "movie", "tt1386932")
         arm = Arm(self, ({"s": "IP_MAN_2"}, search(ip_man_2)))
@@ -612,7 +630,8 @@ class Choosing(unittest.TestCase):
         }
         arm = Arm(self, crc=crc)
         self.assertEqual(named(arm.dvd("WILLY_WONKA"))[0], "tt0067992")
-        self.assertEqual(arm.requests, [])
+        # OMDb is asked only by the IMDb id, never searched.
+        self.assertEqual(arm.requests, [{"i": "tt0067992"}])
 
     def test_the_crc64_databases_title_is_made_a_folder_name(self) -> None:
         # Its entry for Field of Dreams' DVD, as job 119 read it. The share
@@ -627,7 +646,39 @@ class Choosing(unittest.TestCase):
         job = arm.dvd("FIELD")
         self.assertEqual(named(job), ("tt0097351", "movie", "Field-of-Dreams"))
         self.assertEqual(job.title_auto, "Field-of-Dreams")
-        self.assertEqual(arm.requests, [])
+
+    def test_the_crc64_databases_disc_takes_omdbs_poster(self) -> None:
+        # The database's entry for job 120's disc, poster_img the string
+        # "None", as for every DVD ripped here; OMDb has the film's poster.
+        crc = FIELD_OF_DREAMS_CRC64
+        arm = Arm(
+            self, details("Field of Dreams", "1989", "movie", "tt0097351"), crc=crc
+        )
+        job = arm.dvd("FIELD")
+        self.assertEqual(job.poster_url, POSTER)
+        self.assertEqual(job.poster_url_auto, POSTER)
+
+    def test_the_crc64_databases_title_and_year_stand_over_omdbs(self) -> None:
+        # OMDb's title drops the disc's part, and its year is the US release.
+        crc = {
+            **FIELD_OF_DREAMS_CRC64,
+            "title": "Around the World in 80 Days - Part 1",
+            "year": "1956",
+            "imdb_id": "tt0048960",
+        }
+        omdb = details("Around the World in 80 Days", "1957", "movie", "tt0048960")
+        job = Arm(self, omdb, crc=crc).dvd("AROUND_THE_WORLD")
+        self.assertEqual(job.title, "Around-the-World-in-80-Days---Part-1")
+        self.assertEqual(job.year, "1956")
+        self.assertEqual(job.poster_url, POSTER)
+
+    def test_without_omdb_the_crc64_disc_has_no_poster(self) -> None:
+        # Not the database's placeholder string, which ARM's job list shows as
+        # a broken image.
+        job = Arm(self, crc=FIELD_OF_DREAMS_CRC64).dvd("FIELD")
+        self.assertEqual(named(job), ("tt0097351", "movie", "Field-of-Dreams"))
+        self.assertIsNone(job.poster_url)
+        self.assertIsNone(job.poster_url_auto)
 
 
 class Episodes(unittest.TestCase):

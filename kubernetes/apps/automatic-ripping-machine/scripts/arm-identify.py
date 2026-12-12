@@ -328,6 +328,7 @@ def _arm_name(  # noqa: PLR0913 - ARM's update_job's fields
 ) -> bool:
     """Name the job as ARM's update_job does."""
     title = utils.clean_for_filename(title)
+    poster_url = _arm_poster(poster_url)
     logging.info(
         "Disc named %s (%s), %s, %s", title, year, video_type, imdb_id or "no IMDb id"
     )
@@ -427,14 +428,14 @@ def _arm_from_thediscdb(job: "Job") -> bool:
 
 
 def _arm_omdb_details(imdb_id: str) -> dict:
-    """Return OMDb's title, year and poster for an IMDb id TheDiscDB gave.
+    """Return OMDb's title, year and poster for an IMDb id a disc database gave.
 
-    TheDiscDB gives a series only the year it began and no artwork, where
-    OMDb gives the years it ran ("1998-1999") and the poster ARM's UI shows:
-    the name and artwork a title picked in ARM's search would have. The type
-    stays TheDiscDB's, which knows the pressing. Returns only what OMDb
-    answered; an empty dict, for the caller to keep TheDiscDB's, when there
-    is no IMDb id, OMDb can't be asked, or it doesn't know the id.
+    TheDiscDB gives a series only the year it began and no artwork, and the
+    CRC64 database no artwork, where OMDb gives the years a series ran
+    ("1998-1999") and the poster ARM's UI shows: what a title picked in ARM's
+    search would have. Returns only what OMDb answered; an empty dict, for the
+    caller to keep its database's, when there is no IMDb id, OMDb can't be
+    asked, or it doesn't know the id.
     """
     if not imdb_id:
         return {}
@@ -448,12 +449,20 @@ def _arm_omdb_details(imdb_id: str) -> dict:
     if reply.get("Response") != "True" or reply.get("imdbID") != imdb_id:
         logging.info("OMDb doesn't know %s: %s", imdb_id, reply.get("Error"))
         return {}
-    poster = reply.get("Poster")
     return {
         "title": reply.get("Title"),
         "year": reply.get("Year"),
-        "poster_url": poster if poster and poster != "N/A" else None,
+        "poster_url": _arm_poster(reply.get("Poster")),
     }
+
+
+def _arm_poster(url: object) -> str | None:
+    """Return a poster URL, or None for the placeholders sources give for none.
+
+    OMDb answers "N/A", and the CRC64 database the string "None"; ARM's job
+    list shows either as a broken image, where None shows its blank card.
+    """
+    return url if isinstance(url, str) and url not in ("", "N/A", "None") else None
 
 
 def _arm_thediscdb_item(content_hash: str) -> dict | None:
@@ -497,11 +506,21 @@ def _arm_from_crc64(job: "Job") -> bool:
     # users typed it, and the share refuses a folder whose name ends in a
     # space: Field of Dreams' entry, "Field of Dreams ", failed job 119's raw
     # folder. Stripped first, as clean_for_filename turns an outer space into
-    # a hyphen.
+    # a hyphen. The database holds no posters, so the poster is OMDb's for its
+    # IMDb id. Its title and year stand: they carry the disc's part, which
+    # OMDb's drop (Around the World in 80 Days - Part 1).
     if job.hasnicetitle:
         title = utils.clean_for_filename(str(job.title).strip())
-        if title != job.title:
-            utils.database_updater({"title": title, "title_auto": title}, job)
+        poster = _arm_omdb_details(str(job.imdb_id or "")).get("poster_url")
+        utils.database_updater(
+            {
+                "title": title,
+                "title_auto": title,
+                "poster_url": poster,
+                "poster_url_auto": poster,
+            },
+            job,
+        )
         logging.info("The CRC64 database's answer stands: %s", title)
         return True
     return False
