@@ -19,7 +19,7 @@ spec:
         runAsGroup: 1000
       containers:
         - name: sqlite
-          image: keinos/sqlite3:3.54.1 # {"$imagepolicy": "apps:k8up-sqlite3"}
+          image: keinos/sqlite3:3.55.0 # {"$imagepolicy": "apps:k8up-sqlite3"}
           # Held open for K8up to exec into; tini passes on the stop signal.
           args: [tail, -f, /dev/null]
           volumeMounts:
