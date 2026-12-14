@@ -75,13 +75,21 @@ under *Decisions already made*. These bind this half:
   output does. Will chose it on 2026-11-30 over running reelbarrow as root
   or moving it to NFS early; `todos/nfs-cluster-volumes.md` retires it.
 - **A 5 Gi `openebs-hostpath` claim** at `/data`, for SQLite (job state and
-  the inbox's plans). It gets K8up's default volume backup. The library's
-  history isn't on it: each filing's record is written into the library,
-  beside the disc's `disc.json`, on the snapshotted and replicated share, and
-  reelbarrow keeps no ledger (Will, 2026-11-11, in reelbarrow's design), so
-  `first-filing` needs no dump. Whether the inbox's database needs one, as
-  `docs/kubernetes.md` asks of a database written continuously, is
-  reelbarrow's `plan-inbox` to decide.
+  the inbox's plans) and the case folder. It gets K8up's default volume
+  backup. The library's history isn't on it: each filing's case is written
+  into the library, in the film's folder, on the snapshotted and replicated
+  share, and reelbarrow keeps no ledger (Will, 2026-11-11, in reelbarrow's
+  design), so `first-filing` needs no dump. Whether the inbox's database
+  needs one, as `docs/kubernetes.md` asks of a database written
+  continuously, is reelbarrow's `plan-inbox` to decide.
+- **`REELBARROW_CASE_DIR` is `/data/cases`**, for reelbarrow's `replay`: a
+  case for every plan made, dry run included, which `reelbarrow replay`
+  plans again. Set before the switch to live filing, so the corpus starts
+  sooner; in dry run it changes nothing on the share. A failed job's
+  deletion writes nothing into the library, so its case's only copy is
+  here. restic holds the claim: K8up's snapshots of `/data/reelbarrow-pvc`
+  run nightly, the newest read on 2026-12-14 being `f5c6aeed`, from
+  2026-12-13 01:02 UTC.
 - **The internal ingress** at `reelbarrow.immortalkeep.com`, LAN-only like
   `arm.immortalkeep.com`. The `*.immortalkeep.com` wildcard in CoreDNS already
   resolves it.

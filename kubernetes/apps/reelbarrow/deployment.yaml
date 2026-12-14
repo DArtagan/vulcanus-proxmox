@@ -39,6 +39,11 @@ spec:
             # the flag's handling and the library.
             - name: REELBARROW_DRY_RUN
               value: "true"
+            # A case for every plan made, dry run included. A failed job's
+            # deletion has nothing in the library to keep its case with, so
+            # this volume holds its only copy.
+            - name: REELBARROW_CASE_DIR
+              value: /data/cases
             - name: REELBARROW_PLEX_URL
               value: http://plex.apps.svc.cluster.local:32400
             # Where Plex's own Deployment mounts each library, by the library's
