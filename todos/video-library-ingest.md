@@ -27,8 +27,8 @@ need work here:
   manifest exporter*.
 - **first-filing**: the switch, under *The switch to live filing*.
 - **metrics**: the alert rules, under *Alerting*.
-- **extras**: ARM records each disc's TheDiscDB content hash, under *The
-  disc's content hash*.
+- **extras**, done: ARM records each disc's TheDiscDB content hash, under
+  *The disc's content hash*.
 - **Each step that calls an outside service** adds its key to reelbarrow's
   secret; *Secrets, as each step needs them* says which.
 
@@ -179,17 +179,19 @@ the one point every rip method passes with the disc's files readable, and
 write it into the raw copy's record as it is made. The exporter, from
 reelbarrow 0.8, carries it into the manifest's `disc`.
 
-On this branch: `content-hash-identify` in `arm-source-patches.py` and the
-hash in `arm-raw-copy.py`, tested against optical-disc-manifest's published
-examples. The function, run in ARM's pod over three of its raw copies
-(Dredd's and the Rescuers' Blu-ray backups, a Downton Abbey one) on
-2026-12-04, gave the hashes reelbarrow measured from them.
+Done, and reelbarrow's `extras` retired with it (its PR #53). The patch is
+`content-hash-identify` in `arm-source-patches.py` and the hash in
+`arm-raw-copy.py`, reviewed in #50. ARM's log read `source-patches: applied
+content-hash-identify` from 2026-12-04 18:46 UTC. Four Blu-rays (jobs
+110–113, one of them a partial backup) and a DVD image (job 120) recorded
+the hash at insert, each equal to what reelbarrow computes from the raw copy
+(reelbarrow's E60). The exporter carries it into the manifest from
+reelbarrow 0.8.
 
-Left, with Will's go-ahead: merge while ARM is idle, as it rolls the pod;
-then check that `source-patches: applied content-hash-identify` is in
-`arm.log`, and that the next DVD and Blu-ray ripped carry
-`thediscdb_content_hash` in their record, equal to what reelbarrow computes
-from their raw copies.
+One thing it turned up, for the title hook: job 119's raw folder is named
+`Field of Dreams ` with a trailing space, and its image reads over the share
+as an I/O error, Windows' naming rules forbidding the space. Job 120, the
+same disc, got `Field-of-Dreams`.
 
 ---
 
