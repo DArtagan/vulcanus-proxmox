@@ -4244,3 +4244,13 @@ key server, `makemkv.info`, presents a self-signed Plesk certificate that
 expired in 2016 (checked from the pod 2026-12-13 21:42, as forum thread
 t=36993 reported on 2026-12-10). No UHD disc newer than MakeMKV's shipped keys
 decrypts without the public KEYDB until that is fixed.
+
+### 2026-12-14 — phase 4 closed
+
+Will, 2026-12-14, of closing the whole spec or phase 4: "For now, let's close
+Phase 4 only." Its account moved into `docs/automatic-ripping-machine.md`
+(decryption and keys, beside the `HOME` paragraph; 2160p memory and speed, in
+*Stage 2*); the spec keeps the decisions and the open points. On `KEYDB.cfg`:
+"If/when the pod restarts, and if MakeMKV's servers are still not up, I'll
+re-add KEYDB.cfg then." On the lsdvd reader's unrun check: noted, not waited
+for.

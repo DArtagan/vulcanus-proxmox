@@ -29,11 +29,11 @@ review base `review/disc-ripping-base`.
 | 2b | DVD — TV series | done 2026-09-04 |
 | 2c | DVD — a whole-disc raw copy, each raw folder stamped with its job, every backup checked (D16) | done 2026-10-23; jobs 76–78 (two DVDs, one Blu-ray) |
 | 3 | Blu-ray | done 2026-09-17 |
-| 4 | 4K UHD Blu-ray | **in progress** — job 113 ripped; sizing worker-1 for the encode |
-| — | Drive drops off its SATA link | **open, watching** — no event in jobs 47–113 |
+| 4 | 4K UHD Blu-ray | done 2026-12-14; job 121 through ARM's own path |
+| — | Drive drops off its SATA link | **open, watching** — no event in jobs 47–121 |
 
-CD, DVD and Blu-ray rip end to end, and the disc stays locked until its whole job
-is done. Each phase's working is in the evidence. Since phase 2c, a DVD's raw copy
+CD, DVD, Blu-ray and 4K UHD Blu-ray rip end to end, and the disc stays locked
+until its whole job is done. Each phase's working is in the evidence. Since phase 2c, a DVD's raw copy
 is the whole disc as a decrypted ISO, and DVDs ripped before it hold only their
 long titles.
 
@@ -458,8 +458,9 @@ run found nothing left to change.
   come from their own logs (the backfill above). **To verify:** the next Blu-ray
   job's `title_map` matches the `+ playlist:` line beside each `Transcoding title
   N` in its job log.
-- **The DVD duplicate check reads past lsdvd's free text: built 2026-12-08,
-  not yet deployed.** `_arm_dvd_titles` read lsdvd's `-Oy` output after its
+- **The DVD duplicate check reads past lsdvd's free text: deployed
+  2026-12-08, unverified on a disc** (Will, 2026-12-14: noted, not waited
+  for). `_arm_dvd_titles` read lsdvd's `-Oy` output after its
   first `=`, where libdvdread's warnings (`CHECK_VALUE failed … == 0`) can
   stand ahead of it, and lsdvd copies the device path and label in unescaped,
   where an apostrophe ends its string early. Each failure transcodes every
@@ -606,67 +607,26 @@ just ripped the old way (evidence, 2026-10-21):
 
 ## Phase 4 — 4K UHD Blu-ray
 
-**Where it stands, 2026-12-11.** Job 113, *Into the Spider-Verse*, is finished:
-ripped, its transcode OOM-killed at the pod's 8 GiB, then re-encoded from its
-raw copy at `lp=2` and checked. Everything built for it is deployed. The
-2026-12-06 to 2026-12-11 evidence entries have the measurements.
+**Done 2026-12-14.** How a UHD disc decrypts, what to do when MakeMKV has no
+key for it, and how a 2160p title is encoded and sized are in
+`docs/automatic-ripping-machine.md` (*How udev events reach the container* and
+*Stage 2*) and `docs/handbrake-preset.md` (*Video encoder*). The working, from
+job 113's OOM at 8 GiB to job 121 filed whole, is the evidence from
+2026-12-06 to 2026-12-14.
 
 - **Decided 2026-12-06** (Will): "I do want UHD films stored as AV1." Not a
   remux, and not left for a hypothetical later choice.
 - **Decided 2026-12-09** (Will): UHD at `lp=2` for now; `lp=1`, at about two
   days a disc, perhaps once the backlog is ripped, to release memory.
-- **`lp` is SVT-AV1's level of parallelism**, 0 to 6: how many threads and
-  picture buffers it makes, not how many cores it may use. The preset sets
-  `lp=6` for 1080p and DVD; the audio edit gives a 2160p title `lp=2`.
-- **Measured, the whole 4K film:** `lp=3` 18.6 GiB; `lp=2` 15.6 GiB across the
-  job, 3.3 of ARM's 5 cores, the film in 14.7 h and the disc in 18.4 h; `lp=1`
-  6.1 GiB, 1.3 cores, the film ~37 h.
-- **Sizes:** worker-1 24 GiB, ARM's limit 18Gi, which a 4K film at `lp=3`
-  does not fit. `tofu plan` on `talos_worker_1` shows no change (2026-12-11).
-- **Verified in a real job:** `lp=6` on 1080p (job 116), and the
-  `cpu-contention` alerts, silent through it.
-- **The one check left: the first UHD disc through ARM's own path.** Its job
-  log has `is 2160p: encoded at SVT-AV1 lp=2`, HandBrake's `+ options:` line
-  begins `lp=2`, its film lands above `extras/`, and it stays under 18Gi. Then
-  this phase is done and its account moves into
-  `docs/automatic-ripping-machine.md`. Will is starting one.
-- **Waiting with it: a DVD of three or more titles** logs no `Transcoding
-  every title`, for the lsdvd reader; Will is starting *Field of Dreams*.
-- **Not waited for: a manual start from the UI** (Will, 2026-12-11: "It's
-  unlikely to come anytime soon"). `HOME=/root` is read from the running UI's
-  environment, which is what a manual start's job inherits.
-
-What follows is the plan as written before the first UHD disc.
-
-LibreDrive is enabled on this drive with BD raw data read and unrestricted read
-speed (`sdftool --info`, 2026-10-09). What the MakeMKV forums report (checked
-2026-08-25) is failure at the *key* stage instead: "The volume key is unknown for
-this disc — video can't be decrypted" on newer AACS 2.0 titles, with mixed public
-KeyDB coverage for Pioneer 212 drives. So the likely outcome is that some UHD discs
-work and newer ones do not, for reasons no configuration here can fix.
-
-**First action:** put a UHD disc in and see whether it decrypts. If only specific
-discs fail on volume keys, the honest answer is a second drive — an LG
-WH16NS40/WH16NS60 flashed to a LibreDrive firmware is the standard recommendation —
-and that is a purchase decision for Will, not a task.
-
-**Memory.** SVT-AV1's memory scales with targeted cores, resolution, bit depth and
-lookahead; its published figure for 4K 10-bit is 14 GB at 8 vCPU. 1080p measured
-over 3 GiB here, which extrapolates to roughly 12–16 GiB for 4K against worker-1's
-13.1 GiB allocatable. Two levers cost no RAM, and the phase should choose rather than
-inherit the 1080p preset: **cap `--lp`** through `VideoOptionExtra`, paid for in
-speed; or **don't transcode UHD at all.** CRF 30 AV1 discards most of what makes a
-UHD disc worth having, and HDR10+/Dolby Vision metadata often doesn't survive
-HandBrake, where a remux keeps the stream intact.
-
-UHD support tracks MakeMKV releases closely, and MakeMKV comes from the ARM image —
-1.18.4 in every published image as of 2026-10-08, while 2.0.0 is out. That makes the
-image a constraint on this phase in a way it is not on the others.
-
-Sources:
-[BDR-212UBK UHD thread](https://forum.makemkv.com/forum/viewtopic.php?t=21503) ·
-[BDR-212U flashed, newest UHD](https://forum.makemkv.com/forum/viewtopic.php?t=40281) ·
-[LibreDrive for Pioneer drives](https://forum.makemkv.com/forum/viewtopic.php?t=27378)
+- **Decided 2026-12-14** (Will): `KEYDB.cfg` is copied in by hand after a pod
+  restart, while MakeMKV's key server is down, rather than kept on the share.
+- **The headroom is about 2 GiB.** Job 121 held 16.0 GiB against an 18Gi
+  limit, its `memory.peak` reaching the limit through page cache with no OOM.
+  A full-frame 3840×2160 film, or one longer than 2 h 20 min, is unmeasured.
+- **MakeMKV's key server,** `makemkv.info`, presented a self-signed Plesk
+  certificate that expired in 2016 from 2026-12-10 to at least 2026-12-13
+  (forum thread t=36993), so no UHD disc newer than MakeMKV's shipped keys
+  decrypts without `KEYDB.cfg` until it is fixed.
 
 ---
 
@@ -826,10 +786,9 @@ the remaining work could repeat.
 
 ## Prompt to open with
 
-> Read `todos/disc-ripping.md` in full. ARM rips CD, DVD and Blu-ray end to end;
-> what is left is proving the duplicate-title skip on a TV DVD,
-> D17's backfill before the job logs age out, the drive's intermittent SATA link
-> loss, the other open defects and items, and 4K.
+> Read `todos/disc-ripping.md` in full. ARM rips CD, DVD, Blu-ray and 4K UHD
+> end to end; what is left is the drive's intermittent SATA link loss and the
+> other open defects and items.
 > Work is on the `disc-ripping` branch in `.worktrees/disc-ripping`, with its review
 > at `review/disc-ripping-base`. If a new `ata4` event is why you are here, start at
 > **The drive's SATA link losses: start here** and gather its list before anything
