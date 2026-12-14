@@ -393,6 +393,15 @@ restic tag --add decommissioned --host <namespace> --path /data/<pvc> latest
 `--keep-tag decommissioned` keeps it through every prune. The coverage check reports
 a group whose claim or producer is gone, tagged or not.
 
+**A held snapshot outlives sanoid.** sanoid prunes only its own `autosnap_`
+snapshots, and `zfs destroy` refuses a snapshot with a hold, so a hold keeps one for
+as long as it is needed. `zfs holds -r rpool` lists them. Release a hold only when
+what it names says it can go.
+
+| Snapshot | Hold tag | Kept for |
+|---|---|---|
+| `rpool/storage/media@reelbarrow-corpus-2026-12-11` | `reelbarrow-corpus` | reelbarrow's corpus: every ARM job's files as they were before filing moved, edited or deleted any of them, for a rule that needs a measurement no recorded case has. Its testing section in reelbarrow's design says how it is used. It costs only the space of what has since been deleted or rewritten |
+
 ### A retired guest keeps what a live one would
 
 **PBS is the layer that retains a destroyed guest**, on both stores. Guest disks are
