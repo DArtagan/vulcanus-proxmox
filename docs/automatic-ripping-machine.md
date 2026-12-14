@@ -371,6 +371,32 @@ keys. The last two it downloads from its own server. Without `HOME`, every job
 runs MakeMKV unregistered on its built-in definitions, and an expired MakeMKV
 refuses every disc. `/root/.MakeMKV` is container-local, so the first job after
 each pod restart downloads them again, and needs internet access to do it.
+The web UI's runit service, `armui.sh`, exports the same `HOME`, as a job
+started with its manual-start button is the UI's child and never passes the
+wrapper.
+
+**4K UHD discs** decrypt through LibreDrive like any Blu-ray, given the disc's
+key. MakeMKV fetches UHD keys from its own server as the "HK" file; a disc it
+has no key for fails with `MSG:3303 The volume key is unknown for this disc`
+and saves an AACS dump as `MKB20_vNN_<title>_XXXX.tgz` in `/root/.MakeMKV`.
+The four hex digits name the key, so two copies of one film can need different
+ones. MakeMKV 2.x submits that dump to its author itself; 1.18.4, ARM's, does
+not, and the forum's instruction is to mail it to `svq@makemkv.com` and retry
+the disc days later. MakeMKV also reads the public FindVUK key database: a
+`KEYDB.cfg` in `/root/.MakeMKV` decrypts any disc it has an entry for, by the
+SHA-1 of the disc's `AACS/Unit_Key_RO.inf`. It is 67 MB of decryption keys,
+kept out of this repository, and lost with the container, so it is copied in
+by hand when a UHD disc needs it (from `fvonline-db.bplaced.net`, the English
+file). Whether MakeMKV's own server is answering shows as `MSG:3339 Automatic
+HK downloading is disabled or failed` in a job log, or from the pod:
+
+```bash
+kubectl exec -n automatic-ripping-machine deploy/automatic-ripping-machine -- \
+  sh -c 'echo | openssl s_client -connect makemkv.info:443 -servername makemkv.info 2>/dev/null | openssl x509 -noout -subject -enddate'
+```
+
+A self-signed `CN=Plesk` certificate means MakeMKV's Linux build refuses the
+server, and every key and SDF download fails.
 
 This prevents the eject event (which the container does receive) from triggering a spurious rip attempt.
 
@@ -478,6 +504,23 @@ Every transcode uses the custom preset `vulcanus-handbrake-preset`: SVT-AV1
 Blu-rays, every audio track as Opus, every subtitle track, in MKV.
 [handbrake-preset.md](handbrake-preset.md) explains each of its settings, the
 accepted practice for each, and where it departs.
+
+**A 2160p title** is encoded at SVT-AV1 parallelism level 2 rather than the
+preset's 6, by the same edit to ARM that names each title's audio
+([handbrake-preset.md](handbrake-preset.md), *Video encoder*), and logs `Title
+N is 2160p: encoded at SVT-AV1 lp=2`. Memory is what decides it. A 4K film's
+encoder climbs for its first tenth and then holds: 15.6 GiB for *Into the
+Spider-Verse* (1 h 45 min, 3840×1608) and 16.0 GiB for *Across the
+Spider-Verse* (2 h 20 min, 3840×1604), where level 3 held 18.6 GiB. ARM's
+limit is 18Gi, which leaves a 4K film about 2 GiB, and `piraeus-worker-1` is
+24 GiB so that the limit sits below what the node can spare: the rest of the
+node peaks near 3.9 GiB. A 4K film encodes at about 2.7 fps, some 15–21 hours,
+so a UHD disc holds the drive about a day. Level 1 holds 6.1 GiB, small enough
+to return worker-1 to 16 GiB, at about two days a disc; that waits until the
+backlog of discs is ripped (Will, 2026-12-09). If a full-frame 3840×2160 film
+or a longer one runs out of room, the raw copy is whole and can be encoded
+again at another level, as job 113 was with `tools/arm-reencode/`'s
+`--encopts`.
 
 `MAX_CONCURRENT_TRANSCODES: 1` limits to one transcode at a time — AV1 at preset 4 saturates whatever it is given, and this runs on `piraeus-worker-1`, the smaller of the two workers, alongside everything else scheduled there.
 

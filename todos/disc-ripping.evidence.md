@@ -4157,3 +4157,100 @@ on the old code and passes on the new.
 *Field of Dreams* also carries only two titles of 60 s or more (job 60's
 track table), so it cannot exercise the lsdvd reader, which reads a DVD only
 at three or more.
+
+### 2026-12-12 — the public KEYDB has this disc; MakeMKV 2.1.0 built in the pod
+
+**The disc's ID**, the SHA-1 of `AACS/Unit_Key_RO.inf` from job 118's dump
+(`MKB20_v77_SPIDER_MAN_ACROSS_SPIDER_VERSE_0813.tgz`, 234,026 bytes, SHA-256
+`907b9a2b…5faf`, copied off the pod for Will to mail to `svq@makemkv.com`), is
+`41E95C0E2246C46372228733AE819222574EA4E4`.
+
+**The FindVUK online database** (`fvonline-db.bplaced.net`, English
+`keydb.cfg`, downloaded 2026-12-12, 192,135 lines, 67 MB) has one entry for
+that ID: `SPIDER_MAN_ACROSS_SPIDER_VERSE (… - 4K Ultra HD)`, dated
+2023-06-30, carrying M, I, V and U fields. So a key exists publicly for this
+pressing, which MakeMKV's own HK lacks. Kept under `captures/keydb/`, out of
+git: a file of decryption keys has no place in a public repository. Whether
+MakeMKV reads a `KEYDB.cfg` from `~/.MakeMKV/`, as the forum says, is
+unverified here: the string appears in none of 1.18.4's binaries, which
+obfuscate their strings, so that proves nothing either way.
+
+**Debug logging** (`app_ShowDebug = "1"` in a throwaway `settings.conf`):
+MakeMKV logs `Debug logging enabled` and then only obfuscated lines
+(`DEBUG: Code 1 at .hEg&3ZHL…`), meant for its author. It cannot say here why
+the downloads fail.
+
+**MakeMKV 2.1.0, built in the pod into `/tmp/mkv210`**, beside ARM's 1.18.4 in
+`/usr/local`, which is untouched; lost when the pod restarts. Verified as
+arm-dependencies' `install_makemkv.sh` does: the checksum list's signature
+good from MakeMKV's key `2ECF 2330 5F1F C0B3 2001 6733 94E3 083A 1804 2697`,
+then `makemkv-oss-2.1.0.tar.gz` and `makemkv-bin-2.1.0.tar.gz` both OK. The
+container had every build dependency. A disc-less `info` in a throwaway
+`HOME` holding ARM's registration key ran registered: `MakeMKV v2.1.0
+linux(x64-release) started`, no `MSG:5021`. Not yet run against the disc.
+Build and probe scripts in `captures/makemkv/`.
+
+### 2026-12-12 — *Across the Spider-Verse* decrypts with the public KEYDB, on 1.18.4 as on 2.1.0
+
+Job 121, the disc put in again at 23:16 UTC. Staged in the pod beforehand,
+both lost to the next restart: MakeMKV 2.1.0 in `/tmp/mkv210`, and the FindVUK
+English `KEYDB.cfg` (SHA-256 `eb47202a…4a9c`, holding the disc's ID
+`41E95C0E…74EA4E4`) in `/root/.MakeMKV/`, where ARM's own MakeMKV reads its
+data. During ARM's manual wait, `captures/makemkv/window-test.sh` ran 2.1.0
+twice in throwaway `HOME`s, each starting only with time to finish before the
+wait ended:
+
+- **2.1.0 alone:** LibreDrive mode, then `MSG:3348 The AACS dump file
+  "…MKB20_v77_Spider-Man-_Across_The_Spider-Verse_0813.tgz" was successfully
+  sent for analysis` and `MSG:3303 The volume key is unknown`. 2.1.0 submits
+  a dump itself, which 1.18.4 never did; the dump is kept in
+  `/root/logs/mkv210-window-121/`. Its key download still failed silently.
+- **2.1.0 with `KEYDB.cfg`:** no `MSG:3303`; it loaded the content hash table,
+  started BD-J's Java runtime, and listed 6 titles.
+
+**ARM's job, on 1.18.4 with `KEYDB.cfg`**, began its backup at 23:26 and was
+past `Loaded content hash table` by 23:26:36, where jobs 117 and 118 had
+stopped on the volume key. So 1.18.4 reads a `KEYDB.cfg` from `~/.MakeMKV/`;
+its absence from the obfuscated binary's strings meant nothing.
+
+### 2026-12-14 — job 121: the first UHD disc through ARM's own path, finished
+
+*Spider-Man: Across the Spider-Verse*, decrypted by 1.18.4 with the public
+`KEYDB.cfg` (2026-12-12 entry). Backup 23:26 to 08:09 UTC, sizes and hashes
+passed, no `MSG:2003`, no medium error, no `ata4` line. Job `success` at
+05:08 on 2026-12-14, 30 h after the insert.
+
+- **2160p at `lp=2`, in ARM's own job:** `Title 1 is 2160p: encoded at
+  SVT-AV1 lp=2`; HandBrake's `+ options:` began `lp=2`, the rest the preset's.
+  Title 1, 2 h 20 m, 3840×1604, 201,551 frames: `sync: got 201552`, 2.68 fps,
+  20 h 52 m. One 10.76 GB `title_1.mkv`.
+- **Filed above `extras/`**, as the main feature, in
+  `completed/movies/Spider-Man--Across-the-Spider-Verse (2023)_179711736073/`,
+  with OMDb's poster. HandBrake's main-feature mark was title 1 itself.
+  TheDiscDB's labels skipped titles 6, 8 and 121–123 (`short_and_unlabelled`),
+  so nothing else was transcoded.
+- **Memory:** the encoder's anon held at 16.0 GiB from about 64% to the end;
+  RSS 15.7 GiB at most (Prometheus). The cgroup's `memory.peak` reached the
+  18Gi limit itself, with `memory.events` `max 611`, `oom 0`, `oom_kill 0`:
+  reclaim of the backup's page cache (1.8 GiB file, nearly all inactive) at the
+  limit, memory pressure 0. 16.0 GiB against job 113's 15.6 for a film 35
+  minutes longer leaves 2 GiB of headroom, not the 2.4 assumed.
+- worker-1's MemAvailable bottomed at 3.46 GiB; the worst other container's
+  CPU wait over 15 minutes was 1.7%; no `cpu-contention` alert fired.
+
+**Phase 4's last check is met.** Still open from it: `KEYDB.cfg` and the 2.1.0
+build were staged by hand and go with the next pod restart, while MakeMKV's
+key server, `makemkv.info`, presents a self-signed Plesk certificate that
+expired in 2016 (checked from the pod 2026-12-13 21:42, as forum thread
+t=36993 reported on 2026-12-10). No UHD disc newer than MakeMKV's shipped keys
+decrypts without the public KEYDB until that is fixed.
+
+### 2026-12-14 — phase 4 closed
+
+Will, 2026-12-14, of closing the whole spec or phase 4: "For now, let's close
+Phase 4 only." Its account moved into `docs/automatic-ripping-machine.md`
+(decryption and keys, beside the `HOME` paragraph; 2160p memory and speed, in
+*Stage 2*); the spec keeps the decisions and the open points. On `KEYDB.cfg`:
+"If/when the pod restarts, and if MakeMKV's servers are still not up, I'll
+re-add KEYDB.cfg then." On the lsdvd reader's unrun check: noted, not waited
+for.
