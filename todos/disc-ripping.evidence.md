@@ -4212,3 +4212,35 @@ wait ended:
 past `Loaded content hash table` by 23:26:36, where jobs 117 and 118 had
 stopped on the volume key. So 1.18.4 reads a `KEYDB.cfg` from `~/.MakeMKV/`;
 its absence from the obfuscated binary's strings meant nothing.
+
+### 2026-12-14 — job 121: the first UHD disc through ARM's own path, finished
+
+*Spider-Man: Across the Spider-Verse*, decrypted by 1.18.4 with the public
+`KEYDB.cfg` (2026-12-12 entry). Backup 23:26 to 08:09 UTC, sizes and hashes
+passed, no `MSG:2003`, no medium error, no `ata4` line. Job `success` at
+05:08 on 2026-12-14, 30 h after the insert.
+
+- **2160p at `lp=2`, in ARM's own job:** `Title 1 is 2160p: encoded at
+  SVT-AV1 lp=2`; HandBrake's `+ options:` began `lp=2`, the rest the preset's.
+  Title 1, 2 h 20 m, 3840×1604, 201,551 frames: `sync: got 201552`, 2.68 fps,
+  20 h 52 m. One 10.76 GB `title_1.mkv`.
+- **Filed above `extras/`**, as the main feature, in
+  `completed/movies/Spider-Man--Across-the-Spider-Verse (2023)_179711736073/`,
+  with OMDb's poster. HandBrake's main-feature mark was title 1 itself.
+  TheDiscDB's labels skipped titles 6, 8 and 121–123 (`short_and_unlabelled`),
+  so nothing else was transcoded.
+- **Memory:** the encoder's anon held at 16.0 GiB from about 64% to the end;
+  RSS 15.7 GiB at most (Prometheus). The cgroup's `memory.peak` reached the
+  18Gi limit itself, with `memory.events` `max 611`, `oom 0`, `oom_kill 0`:
+  reclaim of the backup's page cache (1.8 GiB file, nearly all inactive) at the
+  limit, memory pressure 0. 16.0 GiB against job 113's 15.6 for a film 35
+  minutes longer leaves 2 GiB of headroom, not the 2.4 assumed.
+- worker-1's MemAvailable bottomed at 3.46 GiB; the worst other container's
+  CPU wait over 15 minutes was 1.7%; no `cpu-contention` alert fired.
+
+**Phase 4's last check is met.** Still open from it: `KEYDB.cfg` and the 2.1.0
+build were staged by hand and go with the next pod restart, while MakeMKV's
+key server, `makemkv.info`, presents a self-signed Plesk certificate that
+expired in 2016 (checked from the pod 2026-12-13 21:42, as forum thread
+t=36993 reported on 2026-12-10). No UHD disc newer than MakeMKV's shipped keys
+decrypts without the public KEYDB until that is fixed.
