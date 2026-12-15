@@ -790,6 +790,11 @@ def extract(arm: SimpleNamespace, job: object, state: dict) -> None:
     arm.utils.database_updater({"status": "ripping"}, job)
     info = arm.makemkv._arm_dvd_info(job, state["source"])  # noqa: SLF001
     arm.makemkv._arm_extract_dvd(job, state["source"], str(titles), info)  # noqa: SLF001
+    # handbrake_all skips every title numbered above no_of_titles. HandBrake's
+    # scan of a folder of files never sets it, so a rip's count, from MakeMKV's
+    # listing at the rip's MINLENGTH, would leave the titles past it unencoded.
+    count = sum(1 for path in titles.iterdir() if path.suffix == ".mkv")
+    arm.utils.database_updater({"no_of_titles": count}, job)
 
 
 def encode(arm: SimpleNamespace, job: object, state: dict) -> dict[int, str]:

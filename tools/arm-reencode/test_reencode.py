@@ -6,6 +6,8 @@ HandBrake's scan of the title and its job as JSON, appended to the same file.
 
 import json
 import subprocess
+import tempfile
+import types
 import unittest
 from pathlib import Path
 from typing import ClassVar
@@ -549,6 +551,37 @@ class Watch(unittest.TestCase):
     def test_a_failed_look_is_waited_past(self) -> None:
         calls = self.watch([RuntimeError("not one running ARM pod"), "encoded"])
         self.assertEqual(len(calls), 3)
+
+
+class Extract(unittest.TestCase):
+    """extract(), with ARM's extraction stood in for."""
+
+    def test_the_job_counts_every_title_extracted(self) -> None:
+        # Job 92's rip counted 6 titles at seven minutes; extracted again at a
+        # minute it has 12, and handbrake_all encodes none numbered above the
+        # job's count.
+        with tempfile.TemporaryDirectory() as raw:
+            fresh = Path(raw, "titles-17973")
+            updates: list[dict] = []
+
+            def extract_dvd(_job: object, _iso: str, titles: str, _info: list) -> str:
+                for n in range(12):
+                    Path(titles, f"D4-A{n:02}_t{n:02}.mkv").write_bytes(b"")
+                Path(titles, "not-a-title.txt").write_bytes(b"")
+                return titles
+
+            arm = types.SimpleNamespace(
+                utils=types.SimpleNamespace(
+                    database_updater=lambda fields, _job: updates.append(fields)
+                ),
+                makemkv=types.SimpleNamespace(
+                    _arm_dvd_info=lambda _job, _iso: [],
+                    _arm_extract_dvd=extract_dvd,
+                ),
+            )
+            state = {"extracted_to": str(fresh), "source": f"{raw}/d.iso"}
+            reencode.extract(arm, types.SimpleNamespace(no_of_titles=6), state)
+        self.assertEqual(updates[-1], {"no_of_titles": 12})
 
 
 class Discs(unittest.TestCase):
