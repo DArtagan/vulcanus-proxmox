@@ -181,6 +181,14 @@ ISOs hold 1–7-minute titles their rips left out, by MakeMKV's listing at a
 minute: job 89 two (77 s, 144 s), 90 one (77 s), 91 one (77 s), 92 six (77 s
 to 383 s), 88 one (102 s), 87 seven (65 s to 190 s).
 
+Redone with a fresh extraction and finished, each passing `--check` with every
+old title kept: jobs 92, 89, 90, 91 and 88 (2026-12-15). The
+77-second title on every Pinky disc is Warner's multilingual copyright
+warning, and job 92's others are trailers for other Warner DVDs; job 88's is
+a 102-second extra with stereo audio. Job 88's main feature is still the
+same cut, disc title 1. Job 87 is next, paused on 2026-12-15 at Will's word
+to leave ARM free for discs.
+
 Encoding speed, measured under the current preset on CPUs 1–5: a DVD episode
 about 35 fps, about 0.9 minutes of encoding a minute of video; a DVD film
 about 46 fps, about 0.5; a 1080p Blu-ray 8–9 fps, about 2.75 (Downton S5's
