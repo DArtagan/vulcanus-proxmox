@@ -19,9 +19,6 @@ metadata:
 spec:
   schedule: "0 3 * * *"
   timeZone: America/Denver
-  # Suspended while one representative unit is filed by hand from this
-  # template, then resumed: the switch's three steps (reelbarrow's going-live).
-  suspend: true
   # One run at a time: two filing at once could both pass one plan's check
   # before filing. A run started by hand isn't stopped by this, so while
   # filing is live, one by hand is `plan`, or this is suspended first.
