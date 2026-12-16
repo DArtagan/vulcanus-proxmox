@@ -1,0 +1,88 @@
+# Is the manifest exporter, the sidecar in ARM's pod, still exporting? A run of
+# reelbarrow can't tell: with no manifest written it plans the ones there are,
+# and succeeds. Nor does the sidecar staying up mean it works, since a pass
+# that fails (an ARM upgrade dropping a column it reads) logs and tries again.
+# The measure is exporter.json's `passed_at`, the end of the last pass that
+# read ARM's database and wrote every manifest that changed, rewritten every 30
+# seconds (reelbarrow's docs/exporter.md, *Liveness*). Older than two minutes,
+# four passes, it is stopped or failing.
+#
+# No new alert rule. A stale or unreadable file exits non-zero, and
+# CronJobNotSucceeding's budget for a */15 schedule, 90 minutes, alerts.
+#
+# Not a probe on the sidecar: readiness failing would mark ARM's whole pod
+# unready and drop its web UI from the Service, and liveness would restart a
+# sidecar whose fault is usually ARM's schema, which a restart doesn't fix.
+#
+# It reads the file once, then closes it. An SMB client that holds the file
+# open reads a stale copy, without limit (docs/exporter.md, *Reading the
+# manifests*); a reader that opens it every 15 minutes doesn't.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: manifest-exporter-liveness
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      # One retry: a read caught mid-replace, or a stale one, reads again.
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: liveness
+              # reelbarrow's image, on its policy, for its Python: the
+              # exporter's own, and nothing else is pulled.
+              image: ghcr.io/dartagan/reelbarrow:0.11.0 # {"$imagepolicy": "apps:reelbarrow"}
+              command:
+                - python
+                - -c
+                - |
+                  import json, sys
+                  from datetime import UTC, datetime
+                  try:
+                      with open("/manifests/exporter.json") as file:
+                          liveness = json.load(file)
+                      passed = datetime.fromisoformat(liveness["passed_at"])
+                  except (OSError, ValueError, KeyError) as error:
+                      sys.exit(f"exporter.json unreadable: {error}")
+                  age = (datetime.now(UTC) - passed).total_seconds()
+                  said = (
+                      f"passed {passed.isoformat()}, {age:.0f} s ago; "
+                      f"version {liveness.get('version')}, {liveness.get('jobs')} jobs, "
+                      f"skipped {liveness.get('skipped_jobs')}"
+                  )
+                  if age > 120:
+                      sys.exit(f"STALE: {said}")
+                  print(f"ok: {said}")
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 64Mi
+              volumeMounts:
+                # Of the share, only the manifests, as the exporter has it.
+                - mountPath: /manifests
+                  name: video
+                  subPath: import/automatic-ripping-machine/manifests
+                  readOnly: true
+          volumes:
+            - name: video
+              persistentVolumeClaim:
+                claimName: video-arm-pvc

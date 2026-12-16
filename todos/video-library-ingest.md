@@ -26,7 +26,9 @@ need work here:
 - **arm-manifest-export**: the exporter's sidecar in ARM's pod, under *ARM's
   manifest exporter*.
 - **first-filing**: the switch, under *The switch to live filing*.
-- **metrics**: the alert rules, under *Alerting*.
+- **going-live**: reelbarrow as a daily CronJob, the exporter's liveness
+  check, and the switch, under *reelbarrow's deployment* and *Alerting*. It
+  replaced plan-inbox, automatic-filing, metrics, and review-ui.
 - **extras**, done: ARM records each disc's TheDiscDB content hash, under
   *The disc's content hash*.
 - **Each step that calls an outside service** adds its key to reelbarrow's
@@ -39,8 +41,11 @@ need work here:
 The application's decisions are recorded verbatim in reelbarrow's design,
 under *Decisions already made*. These bind this half:
 
-- **Our own tool, in a new repository, as a separate service with a small web
-  UI** (Will, 2026-10-04), named `reelbarrow` (2026-10-05).
+- **Our own tool, in a new repository** (Will, 2026-10-04), named
+  `reelbarrow` (2026-10-05). First a service with a small web UI, it
+  became a command on a schedule (2026-12-14, reelbarrow's going-live):
+  *"We could probably suffice with a kubernetes cron job for `reelbarrow`
+  for now."*
 - **The design lives in reelbarrow** (2026-10-18). Will chose to move it there,
   beside the code, over keeping it here, so this spec carries only the
   deployment half.
@@ -74,14 +79,11 @@ under *Decisions already made*. These bind this half:
   other, arriving on the fileserver as `nobody`, 664 and 775, as ARM's
   output does. Will chose it on 2026-11-30 over running reelbarrow as root
   or moving it to NFS early; `todos/nfs-cluster-volumes.md` retires it.
-- **A 5 Gi `openebs-hostpath` claim** at `/data`, for SQLite (job state and
-  the inbox's plans) and the case folder. It gets K8up's default volume
-  backup. The library's history isn't on it: each filing's case is written
-  into the library, in the film's folder, on the snapshotted and replicated
-  share, and reelbarrow keeps no ledger (Will, 2026-11-11, in reelbarrow's
-  design), so `first-filing` needs no dump. Whether the inbox's database
-  needs one, as `docs/kubernetes.md` asks of a database written
-  continuously, is reelbarrow's `plan-inbox` to decide.
+- **A 5 Gi `openebs-hostpath` claim** at `/data`, for the case folder. It
+  gets K8up's default volume backup. The library's history isn't on it:
+  each filing's case is written into the library, in the film's folder, on
+  the snapshotted and replicated share, and reelbarrow keeps no ledger
+  (Will, 2026-11-11, in reelbarrow's design), so it needs no dump.
 - **`REELBARROW_CASE_DIR` is `/data/cases`**, for reelbarrow's `replay`: a
   case for every plan made, dry run included, which `reelbarrow replay`
   plans again. Set before the switch to live filing, so the corpus starts
@@ -90,16 +92,31 @@ under *Decisions already made*. These bind this half:
   here. restic holds the claim: K8up's snapshots of `/data/reelbarrow-pvc`
   run nightly, the newest read on 2026-12-14 being `f5c6aeed`, from
   2026-12-13 01:02 UTC.
-- **The internal ingress** at `reelbarrow.immortalkeep.com`, LAN-only like
-  `arm.immortalkeep.com`. The `*.immortalkeep.com` wildcard in CoreDNS already
-  resolves it.
-- A readiness probe on `/healthz`. No liveness probe, because analysis is long,
-  synchronous work (see `docs/kubernetes.md`, *Probes*).
+- **A CronJob, `reelbarrow`**, running `reelbarrow file`: daily at 03:00
+  America/Denver (`timeZone`), after ARM's evening rips and after K8up's
+  01:00 UTC backup of `apps` (Will, 2026-12-15: *"Sounds fine."*). Daily,
+  since until reelbarrow's plan-cache a run reads every byte of every
+  transcode (Will, 2026-12-14: *"let's have it only run daily. And the
+  later spec can increase the cadence to hourly"*). `concurrencyPolicy:
+  Forbid`, `backoffLimit: 0`, and three finished Jobs of each outcome kept,
+  whose logs are the runs' reports. It replaced the Deployment, its
+  Service, and its Ingress at `reelbarrow.immortalkeep.com` on 2026-12-16,
+  with 0.11.0, which has no web UI. Both claims stayed: neither belonged
+  to the Deployment, `reelbarrow-pvc`'s volume (reclaim `Delete`) is the
+  CronJob's `/data`, and `video-reelbarrow-pv` is `Retain`. A run's pod
+  lands on `piraeus-worker-0`, which the data volume's node affinity pins.
+- **The case folder was set aside, 2026-12-16.** 0.11.0 reads only schema
+  2 cases, and the folder held 123 schema 1 cases from 0.10, so they moved
+  to `/data/cases-0.10`, kept as history, and the first night's run starts
+  the new corpus.
+- **A branch's code runs in a one-off pod** from the CronJob's template,
+  as reelbarrow's `docs/usage.md` (*Running a branch's code in the
+  cluster*) says, since there is no Deployment to exec into.
 
 ### Secrets, as each step needs them
 
 One SOPS secret, `kubernetes/apps/reelbarrow/secrets.sops.yaml`, grown step by
-step. The Deployment takes it whole with `envFrom`, so each key is named as
+step. The CronJob takes it whole with `envFrom`, so each key is named as
 reelbarrow reads it.
 
 | key | first needed by |
@@ -107,7 +124,6 @@ reelbarrow reads it.
 | `REELBARROW_TMDB_TOKEN`, TMDB's API Read Access Token (free personal account) | `single-manifest-plan` |
 | `REELBARROW_FANART_KEY`, fanart.tv's personal API key (free account). `reelbarrow file` refuses to run without it, dry run included | `executor` |
 | `REELBARROW_PLEX_TOKEN`, with `REELBARROW_PLEX_URL` and `REELBARROW_PLEX_PATHS` set in the Deployment. Only a live run reads them; they were added with the fanart.tv key (Will, 2026-11-11, on reelbarrow's PR #22: *"let's add these plex keys to the deployment repo too"*) | `executor` |
-| Pushover app token | `review-ui`. ARM's pair is in `automatic-ripping-machine/api-keys.sops.yaml`; a separate token keeps the messages distinguishable |
 | Anthropic API key, pay as you go, with a spend cap set in the Console | `episode-matching` |
 
 ### The switch to live filing
@@ -205,11 +221,28 @@ same disc, got `Field-of-Dreams`.
 
 ## Alerting
 
-When reelbarrow's `metrics` step lands, the rules go in
-`kubernetes/infrastructure/prometheus-rules.yaml`: a successful ARM job neither
-filed nor awaiting review after 24 h, a review untouched for 7 days, and the
-service's own liveness. That spec says what each rule must be shown to do before
-it counts.
+No rule of reelbarrow's own: two CronJobs, each failing where something is
+wrong, and the existing `CronJobNotSucceeding` and `CronJobHasNeverSucceeded`
+for both (Will, 2026-12-14, replacing the metrics step).
+
+- **`reelbarrow`** fails where a manifest is left unplanned (a provider
+  down, a planner bug) or a filing doesn't succeed. A daily schedule falls
+  in the rules' 26-hour catch-all, so one failed night alerts the next
+  morning (Will, 2026-12-15: *"26 hours is fine."*). A plan for review
+  isn't a failure.
+- **`manifest-exporter-liveness`**, in ARM's namespace, every 15 minutes,
+  on reelbarrow's image and policy, fails where `exporter.json`'s
+  `passed_at` is more than two minutes old or can't be read, so the rules'
+  90-minute budget alerts on an exporter stopped or failing (Will,
+  2026-12-15: *"That exporter liveness check sounds fine."*). A run of
+  reelbarrow can't tell a dead exporter from no new discs. A probe on the
+  sidecar was turned down: readiness failing would drop ARM's web UI from
+  its Service.
+
+Both rules skip a suspended CronJob, so suspending one can't make its
+alert fire. Each is to be shown firing once by a run made to fail, then
+clearing; stopping the exporter rolls ARM's pod, so only while ARM is
+idle.
 
 ---
 

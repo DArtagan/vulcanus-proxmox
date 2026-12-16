@@ -10,6 +10,7 @@ resources:
   - image.yaml
   - image-update-automation.yaml
   - ingress.yaml
+  - manifest-exporter-liveness-cron-job.yaml
   - namespace.yaml
   - service.yaml
   - video-arm-pvc.yaml

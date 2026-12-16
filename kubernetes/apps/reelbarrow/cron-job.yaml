@@ -1,0 +1,108 @@
+# reelbarrow files ARM's rips into the video library: one run plans every
+# manifest, carries out each automatic plan, and exits. A command on a
+# schedule, not a service (reelbarrow's going-live). What it decides, and why,
+# is reelbarrow's docs/design.md; how to run it is its docs/usage.md.
+#
+# Daily, at 03:00 in Denver: after ARM's evening rips, and after K8up's 01:00
+# UTC backup of `apps`. Until reelbarrow's plan-cache lands, a run reads every
+# byte of every transcode (35 minutes for 123 manifests), so not more often.
+#
+# No new alert rule. A run fails, exiting non-zero, where a manifest is left
+# unplanned (a provider down, a planner bug) or a filing doesn't succeed, and
+# CronJobNotSucceeding gives a daily schedule its 26-hour budget: one failed
+# night alerts the next morning, and the next night's run is the retry. A plan
+# for review isn't a failure.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: reelbarrow
+spec:
+  schedule: "0 3 * * *"
+  timeZone: America/Denver
+  # One run at a time: two filing at once could both pass one plan's check
+  # before filing. A run started by hand isn't stopped by this, so while
+  # filing is live, one by hand is `plan`, or this is suspended first.
+  concurrencyPolicy: Forbid
+  # Each run's report is its log: keep a few to read.
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # A failed run is a standing condition until something changes, and the
+      # next night's run is the retry.
+      backoffLimit: 0
+      # A run that hangs fails, and alerts, rather than holding the schedule.
+      activeDeadlineSeconds: 21600
+      template:
+        metadata:
+          labels:
+            app: reelbarrow
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            # Makes the data volume writable by the uid above.
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: reelbarrow
+              image: ghcr.io/dartagan/reelbarrow:0.11.0 # {"$imagepolicy": "apps:reelbarrow"}
+              # The image's own command, written out so this doesn't change
+              # with it.
+              command: [reelbarrow, file]
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                # Setting this to "false" and dropping readOnly from the video
+                # mount are one change. The read-only mount is what stands
+                # between a bug in the flag's handling and the library.
+                - name: REELBARROW_DRY_RUN
+                  value: "true"
+                # A case for every plan made, dry run included: the corpus
+                # replay reads, and the record of what was filed, which a
+                # finished unit's next plan reads to say it was filed. A failed
+                # job's deletion has nothing in the library to keep its case
+                # with, so this volume holds its only copy.
+                - name: REELBARROW_CASE_DIR
+                  value: /data/cases
+                - name: REELBARROW_PLEX_URL
+                  value: http://plex.apps.svc.cluster.local:32400
+                # Where Plex's own Deployment mounts each library, by the
+                # library's path on the share. Moving one of Plex's mounts means
+                # changing it here, or filing asks Plex to scan a folder it
+                # can't see.
+                - name: REELBARROW_PLEX_PATHS
+                  value: '{"movies": "/data/movies"}'
+              # The keys of the outside services it calls, already named as
+              # reelbarrow reads them.
+              envFrom:
+                - secretRef:
+                    name: reelbarrow
+              # 1.3 GB at most over the Deployment's last week of plan runs.
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 512Mi
+                limits:
+                  memory: 2Gi
+              volumeMounts:
+                - mountPath: /video
+                  name: video
+                  readOnly: true
+                - mountPath: /data
+                  name: data
+          volumes:
+            - name: video
+              persistentVolumeClaim:
+                claimName: video-reelbarrow-pvc
+            # ReadWriteOnce on openebs-hostpath, its volume pinned to
+            # piraeus-worker-0 by node affinity, which schedules each run there.
+            - name: data
+              persistentVolumeClaim:
+                claimName: reelbarrow-pvc

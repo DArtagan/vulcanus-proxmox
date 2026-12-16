@@ -1,10 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+  - cron-job.yaml
   - data-pvc.yaml
-  - deployment.yaml
   - image.yaml
-  - ingress.yaml
   - secrets.sops.yaml
-  - service.yaml
   - video-pvc.yaml
