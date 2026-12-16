@@ -401,6 +401,7 @@ what it names says it can go.
 | Snapshot | Hold tag | Kept for |
 |---|---|---|
 | `rpool/storage/media@reelbarrow-corpus-2026-12-11` | `reelbarrow-corpus` | reelbarrow's corpus: every ARM job's files as they were before filing moved, edited or deleted any of them, for a rule that needs a measurement no recorded case has. Its testing section in reelbarrow's design says how it is used. It costs only the space of what has since been deleted or rewritten |
+| `rpool/storage/media@reelbarrow-before-live-2026-12-16` | `reelbarrow-live` | the share just before reelbarrow first filed live, 22:32 UTC on 2026-12-16: the undo for its first filings, 10 films and 15 failed jobs' folders. Release it once those are judged right in Plex |
 
 ### A retired guest keeps what a live one would
 

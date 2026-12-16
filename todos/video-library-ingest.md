@@ -128,10 +128,30 @@ reelbarrow reads it.
 
 ### The switch to live filing
 
-Done in reelbarrow's `first-filing`, and only after its preconditions pass. In
-one commit, set `REELBARROW_DRY_RUN` to `"false"` and drop `readOnly` from the
-video mount. Write permission, the precondition that belonged here, is
-settled by reelbarrow's own PV, above.
+Done 2026-12-16, on 0.11.0, in reelbarrow's going-live's three steps,
+with Will's go-ahead after the first dry-run pass (*"Let's proceed to
+switch this to live."*). The alerts weren't made to fire first; Will set
+that aside.
+
+1. **A dry run**, the CronJob's own template run by hand: 25 automatic
+   plans, each with its check before filing done and every change
+   refused, 85 for review, and 15 nothing left, gone.
+2. **One unit by hand.** The media dataset was held first, at
+   `@reelbarrow-before-live-2026-12-16` (*Held snapshots*, in
+   `docs/backups.md`). One commit set `REELBARROW_DRY_RUN` to `"false"`
+   and dropped `readOnly` from the video mount, with the CronJob
+   suspended. *Pale Rider*, job 55, was filed from its template.
+3. **The CronJob**, resumed and run by hand at once rather than at 03:00:
+   24 filed, 85 for review, and nothing left, 1 filed and 15 gone. No
+   step failed.
+
+Measured on the share and in Plex, not read from the report: each of
+the 10 films is in Plex at full length, with its extras, without a
+manual scan; its case is the same bytes in its folder and in the case
+folder; its raw disc folder holds `disc.json`; and nothing of its job is
+left in `import/`. The 15 failed jobs' empty folders are gone. Write
+permission, the precondition that belonged here, was settled by
+reelbarrow's own PV, above.
 
 ---
 
