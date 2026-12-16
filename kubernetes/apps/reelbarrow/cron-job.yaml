@@ -19,6 +19,9 @@ metadata:
 spec:
   schedule: "0 3 * * *"
   timeZone: America/Denver
+  # Suspended while one representative unit is filed by hand from this
+  # template, then resumed: the switch's three steps (reelbarrow's going-live).
+  suspend: true
   # One run at a time: two filing at once could both pass one plan's check
   # before filing. A run started by hand isn't stopped by this, so while
   # filing is live, one by hand is `plan`, or this is suspended first.
@@ -59,11 +62,12 @@ spec:
                   drop:
                     - ALL
               env:
-                # Setting this to "false" and dropping readOnly from the video
-                # mount are one change. The read-only mount is what stands
-                # between a bug in the flag's handling and the library.
+                # Live: each automatic plan is filed. Going back to dry run is
+                # "true" here and readOnly on the video mount, together: the
+                # read-only mount is what stands between a bug in the flag's
+                # handling and the library.
                 - name: REELBARROW_DRY_RUN
-                  value: "true"
+                  value: "false"
                 # A case for every plan made, dry run included: the corpus
                 # replay reads, and the record of what was filed, which a
                 # finished unit's next plan reads to say it was filed. A failed
@@ -94,7 +98,6 @@ spec:
               volumeMounts:
                 - mountPath: /video
                   name: video
-                  readOnly: true
                 - mountPath: /data
                   name: data
           volumes:
