@@ -186,8 +186,31 @@ old title kept: jobs 92, 89, 90, 91 and 88 (2026-12-15). The
 77-second title on every Pinky disc is Warner's multilingual copyright
 warning, and job 92's others are trailers for other Warner DVDs; job 88's is
 a 102-second extra with stereo audio. Job 88's main feature is still the
-same cut, disc title 1. Job 87 is next, paused on 2026-12-15 at Will's word
-to leave ARM free for discs.
+same cut, disc title 1. Job 87 followed on 2026-12-17: 10 titles against 3,
+the documentary still kept whole and its parts skipped, seven short extras
+added. That is every DVD. Job 80 started on 2026-12-17.
+
+**Jobs 105 on, surveyed 2026-12-17.** Every job from 105 ran under the current
+preset; jobs 114 on ran at the one-minute `MINLENGTH`, and each failed one
+(112, 114, 115, 117, 118, 119, 122) has a later successful rip of its disc.
+Eight lack titles of a minute to seven, by their logs' skips, or for job 105
+MakeMKV's listing of its ISO: 105 *Shrek the Third* 18 (a DVD, so all would be
+kept), 106–108 Downton S5 3, 3 and 5, 109–111 *Cowboy Bebop* D1–D3 1, 1 and
+12, 113 *Into the Spider-Verse* 4. TheDiscDB knows all seven Blu-rays, so
+only the titles it labels as extras would be kept. None of the eight is
+filed: reelbarrow's run of 2026-12-17 left every job from 1 on, bar those
+filed, for review. Jobs 1–75 are left out: Will, 2026-12-17, *"For jobs
+1-75, we are just planning on re-ripping - so that we'll get the image files
+this time."*
+
+The eight take their extras alone, `--extras`: Will, 2026-12-17, *"Let's
+build the extras only mode."* A full run would encode their films and
+episodes again, a Downton S5 disc about seven hours, for a few titles of 60–92
+seconds. The mode refuses a job whose transcodes another job's record also
+names, which stops two: jobs 109 and 110, the first two *Cowboy Bebop* discs,
+record the same nine files, as ARM refused job 110's moves onto job 109's
+files of the same names. Which disc those nine are, and whether job 110 needs
+a full run, is still to establish.
 
 Encoding speed, measured under the current preset on CPUs 1–5: a DVD episode
 about 35 fps, about 0.9 minutes of encoding a minute of video; a DVD film

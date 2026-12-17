@@ -10,6 +10,13 @@ One job at a time, while ARM is idle, from a checkout with kubectl:
     python3 tools/arm-reencode/reencode.py <job> --finish   # deletes the old
     python3 tools/arm-reencode/reencode.py <job> --restore  # undoes a killed run
 
+`--extras` with --run, or with no mode to see the plan, encodes only the titles
+a job in EXTRAS_ONLY lacks, beside the transcodes it keeps: ARM's own choice of
+titles runs as it would, and those it would encode that the job already has a
+transcode of are skipped. `--check` then checks the new titles and that the
+kept ones are still recorded, and `--finish` moves the new ones into the job's
+own folder, all of them or none, deleting nothing.
+
 `--encopts` with --run, or with no mode to see the plan, replaces the
 preset's SVT-AV1 options for that run alone, given whole as the preset's
 VideoOptionExtra is: HandBrake takes the last --encopts it is given, so a
@@ -55,6 +62,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -79,6 +87,10 @@ JOBS = frozenset(
 # Jobs whose rip is whole but whose transcode died, finished from the raw copy.
 # Job 113, Into the Spider-Verse in 4K, was OOM-killed in HandBrake.
 FAILED_TRANSCODE = frozenset({113})
+# Jobs transcoded under the current preset at the seven-minute MINLENGTH,
+# given only the titles of a minute or more they lack (`--extras`): a full
+# run would encode their films and episodes again for a few short titles.
+EXTRAS_ONLY = frozenset({105, 106, 107, 108, 109, 110, 111, 113})
 
 # Downton Abbey's series discs take the identity job 103 was given by hand,
 # the most ARM's UI can set: seven ran as a movie under OMDb's
@@ -610,10 +622,16 @@ def put_back(arm: SimpleNamespace, job: object, saved: dict) -> None:
     replace_record(arm, job, saved["record"])
 
 
-def blockers(arm: SimpleNamespace, job: object, record: Record | None) -> list[str]:
+def blockers(
+    arm: SimpleNamespace, job: object, record: Record | None, *, extras: bool = False
+) -> list[str]:
     """Return what stops a run of the job now."""
     problems = []
-    if job.job_id not in JOBS | FAILED_TRANSCODE:
+    if extras and job.job_id not in EXTRAS_ONLY:
+        problems.append(f"job {job.job_id} is not one to give its extras alone")
+    elif not extras and job.job_id in EXTRAS_ONLY - FAILED_TRANSCODE:
+        problems.append(f"job {job.job_id} is given its extras alone: --extras")
+    elif not extras and job.job_id not in JOBS | FAILED_TRANSCODE:
         problems.append(f"job {job.job_id} is not one of the discs to re-encode")
     state = read_state(job.job_id)
     if state is not None and state.get("phase") not in ("finished", "restored"):
@@ -639,13 +657,19 @@ def blockers(arm: SimpleNamespace, job: object, record: Record | None) -> list[s
 
 
 def plan(
-    arm: SimpleNamespace, job: object, encopts: str | None = None
+    arm: SimpleNamespace,
+    job: object,
+    encopts: str | None = None,
+    *,
+    extras: bool = False,
 ) -> tuple[dict, list[str]]:
     """Return what a run of the job would do, and what stops it."""
     record = record_of(arm, job)
-    problems = blockers(arm, job, record)
+    problems = blockers(arm, job, record, extras=extras)
     if record is None or any("raw copy is" in p for p in problems):
         return {}, problems
+    if extras:
+        problems += kept_problems(transcodes(record), recorded_elsewhere(arm, job))
     identity = {}
     if job.job_id in IDENTITY_OF:
         model = arm.db.session.get(arm.Job, IDENTITY_OF[job.job_id])
@@ -669,6 +693,7 @@ def plan(
         "old_path": job.path,
         "encopts": encopts,
         "content_hash": content_hash(arm, record),
+        "extras": extras,
     }, problems
 
 
@@ -687,15 +712,23 @@ def content_hash(arm: SimpleNamespace, record: Record) -> str | None:
     return arm.utils._arm_content_hash(record["folder"])  # noqa: SLF001
 
 
-def start(arm: SimpleNamespace, job: object, encopts: str | None = None) -> int:
+def start(
+    arm: SimpleNamespace,
+    job: object,
+    encopts: str | None = None,
+    *,
+    extras: bool = False,
+) -> int:
     """Start a run of the job, detached, if nothing stops it."""
-    steps, problems = plan(arm, job, encopts)
+    steps, problems = plan(arm, job, encopts, extras=extras)
     if problems:
         print("\n".join(problems))
         return 1
     command = [sys.executable, str(Path(__file__).resolve()), str(job.job_id)]
     if encopts:
         command += ["--encopts", encopts]
+    if extras:
+        command += ["--extras"]
     cpus = os.cpu_count() or 1
     if cpus > 1:
         command = ["taskset", "-c", f"1-{cpus - 1}", *command]
@@ -797,14 +830,106 @@ def extract(arm: SimpleNamespace, job: object, state: dict) -> None:
     arm.utils.database_updater({"no_of_titles": count}, job)
 
 
+def kept_problems(kept: dict[int, str], elsewhere: set[str]) -> list[str]:
+    """Return why a job's transcodes can't be kept as its own, if they can't.
+
+    A file another job's record also names may not be this job's at all: job
+    110's nine moves were refused onto job 109's files of the same names, and
+    its record names 109's. Kept, its own titles would never be encoded.
+    """
+    if not kept:
+        return ["it records no transcodes to keep"]
+    problems = [
+        f"{path} is not there" for path in kept.values() if not Path(path).is_file()
+    ]
+    shared = sorted(set(kept.values()) & elsewhere)
+    if shared:
+        problems.append(
+            f"{len(shared)} of its transcodes are named by another job's record too,"
+            f" so may not be its own ({shared[0]}); it needs a full run"
+        )
+    return problems
+
+
+def already_transcoded(record: Record | None, done: set[str]) -> dict[int, str]:
+    """Return the titles the job holds a transcode of, as skips ARM reads.
+
+    By HandBrake's number in the record as the run's scan wrote it, matched to
+    the transcodes kept by the disc's own name for each title.
+    """
+    return {
+        title["handbrake_title"]: "is transcoded already"
+        for title in (record or {}).get("titles") or []
+        if title.get("handbrake_title") and disc_key(title) in done
+    }
+
+
+def keep_transcodes(record: Record, kept: dict[str, str]) -> Record:
+    """Return the record with the transcodes kept named again on their titles."""
+    record = json.loads(json.dumps(record))
+    for title in record.get("titles") or []:
+        path = kept.get(disc_key(title))
+        if path:
+            title |= {"transcode": path, "reason": None}
+            title.pop("played_by", None)
+    return record
+
+
+def move_extras(arm: SimpleNamespace, job: object, scratch: Path) -> None:
+    """Move an extras-only run's transcodes by ARM's own move, none as the film.
+
+    move_files_post would take a DVD movie's largest file for the main
+    feature, and an extras-only run's folder holds no film: Shrek the Third's
+    largest extra would be filed above extras/.
+    """
+    for track in job.tracks.filter_by(source="HandBrake"):
+        if track.filename and (scratch / track.filename).is_file():
+            arm.utils.move_files(str(scratch), track.filename, job, False)  # noqa: FBT003 - ARM's
+
+
+Choice = Callable[[str, object], dict[int, str]]
+
+
+def skipping_transcoded(
+    duplicate_titles: Choice, arm: SimpleNamespace, done: set[str]
+) -> Choice:
+    """Wrap ARM's choice of titles to skip those already transcoded too.
+
+    ARM's choice runs first, unchanged, so the main feature, the record's
+    comparison and the notification are what a full run would give.
+    """
+
+    def choose(srcpath: str, job: object) -> dict[int, str]:
+        skip = duplicate_titles(srcpath, job)
+        return {**already_transcoded(record_of(arm, job), done), **skip}
+
+    return choose
+
+
 def encode(arm: SimpleNamespace, job: object, state: dict) -> dict[int, str]:
     """Run ARM's transcode and move; return the transcodes recorded."""
     scratch, final = Path(state["scratch"]), Path(state["final"])
     arm.utils.database_updater({"path": str(final)}, job)
     srcpath = state.get("extracted_to") or state["source"]
+    kept = {}
+    if state.get("extras"):
+        kept = {
+            key: path
+            for key, (_, path) in transcodes_by_disc(state["saved"]["record"]).items()
+        }
+        # handbrake_all looks the function up in its module as it runs.
+        arm.handbrake._arm_duplicate_titles = skipping_transcoded(  # noqa: SLF001
+            arm.handbrake._arm_duplicate_titles,  # noqa: SLF001
+            arm,
+            set(kept),
+        )
     arm.handbrake.handbrake_all(srcpath, str(scratch), state["log"], job)
     arm.db.session.commit()
-    arm.arm_ripper.move_files_post(str(scratch), job)
+    if kept:
+        move_extras(arm, job, scratch)
+        replace_record(arm, job, keep_transcodes(record_of(arm, job), kept))
+    else:
+        arm.arm_ripper.move_files_post(str(scratch), job)
     left = [p.name for p in scratch.iterdir()]
     if left:
         message = f"{scratch} still holds {left}"
@@ -840,9 +965,15 @@ def undo(arm: SimpleNamespace, job: object, state: dict) -> None:
             print(f"removed {folder}")
 
 
-def run(arm: SimpleNamespace, job: object, encopts: str | None = None) -> int:
+def run(
+    arm: SimpleNamespace,
+    job: object,
+    encopts: str | None = None,
+    *,
+    extras: bool = False,
+) -> int:
     """Re-encode the job; return the exit status."""
-    steps, problems = plan(arm, job, encopts)
+    steps, problems = plan(arm, job, encopts, extras=extras)
     if problems:
         print("\n".join(problems))
         return 1
@@ -967,6 +1098,8 @@ def check(arm: SimpleNamespace, job: object) -> int:
         key: path
         for key, (_, path) in transcodes_by_disc(state["saved"]["record"]).items()
     }
+    if state.get("extras"):
+        return check_extras(job, state, new, old)
     log = this_run(Path(state["log"]).read_text(errors="replace"), job.job_id)
     by_output = {Path(e["output"]).name: e for e in encodes(log)}
     preset = json.loads(PRESET.read_text())["PresetList"][0]
@@ -1002,12 +1135,112 @@ def check(arm: SimpleNamespace, job: object) -> int:
     return 0
 
 
+def check_extras(
+    job: object,
+    state: dict,
+    new: dict[str, tuple[int, str]],
+    old: dict[str, str],
+) -> int:
+    """Check an extras-only run: its new titles, and that it kept the old."""
+    log = this_run(Path(state["log"]).read_text(errors="replace"), job.job_id)
+    by_output = {Path(e["output"]).name: e for e in encodes(log)}
+    preset = json.loads(PRESET.read_text())["PresetList"][0]
+    context = {
+        "final": Path(state["final"]),
+        "disctype": job.disctype,
+        "options": state.get("encopts") or preset["VideoOptionExtra"],
+    }
+    added = {key: entry for key, entry in new.items() if key not in old}
+    failed = False
+    for key, path in sorted(old.items()):
+        now = new.get(key, (None, None))[1]
+        if now != path or not Path(path).is_file():
+            failed = True
+            print(f"kept {key}: the record names {now}, not {path}")
+    for key, (number, path) in sorted(added.items(), key=lambda item: item[1][0]):
+        problems = title_problems(
+            Path(path), None, by_output.get(Path(path).name), context
+        )
+        failed |= bool(problems)
+        print(f"title {number} ({key}): {'; '.join(problems) or 'ok'}  {path}")
+    recorded = {Path(path) for _, path in added.values()}
+    for stray in sorted(set(context["final"].rglob("*.mkv")) - recorded):
+        failed = True
+        print(f"not recorded: {stray}")
+    for clash in clashes(added, context["final"], Path(state["old_path"])):
+        failed = True
+        print(f"would land on a file already there: {clash}")
+    print(f"titles: {len(old)} kept, {len(added)} added")
+    for line in re.findall(
+        r"handbrake_all: (Track #\d+ of \d+\. (?:It |Length \(\d+\) is less).*)", log
+    ):
+        print(f"  {line}")
+    if failed:
+        print("FAILED")
+        return 1
+    state["phase"] = "checked"
+    write_state(job.job_id, state)
+    print("PASSED")
+    return 0
+
+
+def clashes(added: dict[str, tuple[int, str]], final: Path, folder: Path) -> list[Path]:
+    """Return where an extras-only run's new files would meet one already there.
+
+    Its new files join the job's own folder, which another job's can share:
+    jobs 106-108 each filed their episodes in one folder.
+    """
+    return [
+        folder / Path(path).relative_to(final)
+        for _, path in added.values()
+        if (folder / Path(path).relative_to(final)).exists()
+    ]
+
+
+def finish_extras(arm: SimpleNamespace, job: object, state: dict) -> int:
+    """Move an extras-only run's new files in beside the transcodes it kept.
+
+    Nothing is deleted: the old transcodes are the job's still. All of the
+    move, or none of it.
+    """
+    final, folder = Path(state["final"]), Path(state["old_path"])
+    record = record_of(arm, job)
+    old = transcodes_by_disc(state["saved"]["record"])
+    added = {k: v for k, v in transcodes_by_disc(record).items() if k not in old}
+    found = clashes(added, final, folder)
+    if found:
+        print("\n".join(f"already there: {path}" for path in found))
+        return 1
+    for _, path in added.values():
+        target = folder / Path(path).relative_to(final)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        Path(path).rename(target)
+        print(f"moved {target}")
+    for title in record.get("titles") or []:
+        if title.get("transcode") and disc_key(title) in added:
+            title["transcode"] = moved(title["transcode"], final, folder)
+    save_record(arm, job, titles=record["titles"])
+    arm.utils.database_updater({"path": str(folder)}, job)
+    for leftover in sorted(final.rglob("*"), key=lambda p: -len(p.parts)):
+        if leftover.is_dir() and not any(leftover.iterdir()):
+            leftover.rmdir()
+    if final.is_dir() and not any(final.iterdir()):
+        final.rmdir()
+    if state.get("extracted_to"):
+        replace_titles(arm, job, Path(state["extracted_to"]))
+    state["phase"] = "finished"
+    write_state(job.job_id, state)
+    return 0
+
+
 def finish(arm: SimpleNamespace, job: object) -> int:
     """Delete the old transcodes of a checked run; return the exit status."""
     state = read_state(job.job_id)
     if state is None or state.get("phase") != "checked":
         print(f"job {job.job_id} has no checked run; run --check first")
         return 1
+    if state.get("extras"):
+        return finish_extras(arm, job, state)
     completed = Path(arm.config["COMPLETED_PATH"])
     record = record_of(arm, job)
     old = {int(k): v for k, v in state["old"].items()}
@@ -1194,9 +1427,15 @@ def watch(job_id: int, seconds: int) -> int:
     return remote([str(job_id), "--status"]).returncode
 
 
-def describe(arm: SimpleNamespace, job: object, encopts: str | None = None) -> int:
+def describe(
+    arm: SimpleNamespace,
+    job: object,
+    encopts: str | None = None,
+    *,
+    extras: bool = False,
+) -> int:
     """Print what a run of the job would do; return the exit status."""
-    steps, problems = plan(arm, job, encopts)
+    steps, problems = plan(arm, job, encopts, extras=extras)
     print(f"job {job.job_id}: {job.label}, {job.disctype}, {job.video_type}")
     state = read_state(job.job_id)
     if state:
@@ -1236,11 +1475,13 @@ def main(argv: list[str]) -> int:
         "--watch", type=int, nargs="?", const=WATCH_SECONDS, metavar="SECONDS"
     )
     parser.add_argument("--encopts", metavar="OPTIONS")
+    parser.add_argument("--extras", action="store_true")
     args = parser.parse_args(argv)
-    if args.encopts and any(
-        getattr(args, name) for name in ("check", "finish", "restore", "status")
-    ):
-        parser.error("--encopts is for --run, or the plan")
+    for option in ("encopts", "extras"):
+        if getattr(args, option) and any(
+            getattr(args, name) for name in ("check", "finish", "restore", "status")
+        ):
+            parser.error(f"--{option} is for --run, or the plan")
     if not Path("/opt/arm/arm").is_dir():
         return outside(args, argv)
     if args.watch is not None:
@@ -1259,7 +1500,7 @@ def main(argv: list[str]) -> int:
             return 1
         action = next((f for name, f in modes.items() if getattr(args, name)), describe)
         if action in (start, run, describe):
-            return action(arm, job, args.encopts)
+            return action(arm, job, args.encopts, extras=args.extras)
         return action(arm, job)
 
 
