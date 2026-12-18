@@ -6,6 +6,8 @@ HandBrake's scan of the title and its job as JSON, appended to the same file.
 
 import json
 import subprocess
+import tempfile
+import types
 import unittest
 from pathlib import Path
 from typing import ClassVar
@@ -549,6 +551,235 @@ class Watch(unittest.TestCase):
     def test_a_failed_look_is_waited_past(self) -> None:
         calls = self.watch([RuntimeError("not one running ARM pod"), "encoded"])
         self.assertEqual(len(calls), 3)
+
+
+class Extract(unittest.TestCase):
+    """extract(), with ARM's extraction stood in for."""
+
+    def test_the_job_counts_every_title_extracted(self) -> None:
+        # Job 92's rip counted 6 titles at seven minutes; extracted again at a
+        # minute it has 12, and handbrake_all encodes none numbered above the
+        # job's count.
+        with tempfile.TemporaryDirectory() as raw:
+            fresh = Path(raw, "titles-17973")
+            updates: list[dict] = []
+
+            def extract_dvd(_job: object, _iso: str, titles: str, _info: list) -> str:
+                for n in range(12):
+                    Path(titles, f"D4-A{n:02}_t{n:02}.mkv").write_bytes(b"")
+                Path(titles, "not-a-title.txt").write_bytes(b"")
+                return titles
+
+            arm = types.SimpleNamespace(
+                utils=types.SimpleNamespace(
+                    database_updater=lambda fields, _job: updates.append(fields)
+                ),
+                makemkv=types.SimpleNamespace(
+                    _arm_dvd_info=lambda _job, _iso: [],
+                    _arm_extract_dvd=extract_dvd,
+                ),
+            )
+            state = {"extracted_to": str(fresh), "source": f"{raw}/d.iso"}
+            reencode.extract(arm, types.SimpleNamespace(no_of_titles=6), state)
+        self.assertEqual(updates[-1], {"no_of_titles": 12})
+
+
+class ExtrasOnly(unittest.TestCase):
+    """--extras: the titles a job lacks, beside the transcodes it keeps."""
+
+    # Shaped after job 106, Downton S5 D1: three episodes transcoded at the
+    # seven-minute MINLENGTH, a short title left out, and the play-all skipped.
+    SAVED: ClassVar[dict] = {
+        "titles": [
+            {
+                "handbrake_title": 133,
+                "playlist": "00800.mpls",
+                "transcode": "/c/t/title_133.mkv",
+            },
+            {
+                "handbrake_title": 149,
+                "playlist": "00801.mpls",
+                "transcode": "/c/t/title_149.mkv",
+            },
+            {
+                "handbrake_title": 2,
+                "playlist": "00002.mpls",
+                "transcode": None,
+                "reason": "played_by_kept_titles",
+            },
+        ]
+    }
+    # The same disc as the run's scan numbers it, the short title among them.
+    SCANNED: ClassVar[dict] = {
+        "titles": [
+            {"handbrake_title": 133, "playlist": "00800.mpls"},
+            {"handbrake_title": 149, "playlist": "00801.mpls"},
+            {
+                "handbrake_title": 2,
+                "playlist": "00002.mpls",
+                "transcode": None,
+                "reason": "played_by_kept_titles",
+            },
+            {"handbrake_title": 72, "playlist": "00300.mpls"},
+        ]
+    }
+
+    def kept(self) -> dict[str, str]:
+        return {
+            key: path
+            for key, (_, path) in reencode.transcodes_by_disc(self.SAVED).items()
+        }
+
+    def test_titles_already_transcoded_are_skipped_by_the_discs_name(self) -> None:
+        self.assertEqual(
+            reencode.already_transcoded(self.SCANNED, set(self.kept())),
+            {133: "is transcoded already", 149: "is transcoded already"},
+        )
+
+    def test_arms_choice_runs_and_its_skips_stand(self) -> None:
+        calls = []
+
+        def duplicate_titles(srcpath: str, _job: object) -> dict[int, str]:
+            calls.append(srcpath)
+            return {2: "plays titles 133, 149 in turn"}
+
+        arm = types.SimpleNamespace(
+            utils=types.SimpleNamespace(_arm_raw_copy=lambda _job: self.SCANNED)
+        )
+        choose = reencode.skipping_transcoded(duplicate_titles, arm, set(self.kept()))
+        skip = choose("/r/Downton Abbey", object())
+        self.assertEqual(calls, ["/r/Downton Abbey"])
+        self.assertEqual(
+            skip,
+            {
+                133: "is transcoded already",
+                149: "is transcoded already",
+                2: "plays titles 133, 149 in turn",
+            },
+        )
+        self.assertNotIn(72, skip, "the short title is the one encoded")
+
+    def test_the_kept_transcodes_stay_recorded(self) -> None:
+        after = dict(self.SCANNED, titles=[dict(t) for t in self.SCANNED["titles"]])
+        after["titles"][0] |= {
+            "transcode": None,
+            "reason": "played_by_kept_titles",
+            "played_by": {"playlist": "x"},
+        }
+        after["titles"][3]["transcode"] = "/c/t_17/title_72.mkv"
+        record = reencode.keep_transcodes(after, self.kept())
+        self.assertEqual(
+            reencode.transcodes(record),
+            {
+                133: "/c/t/title_133.mkv",
+                149: "/c/t/title_149.mkv",
+                72: "/c/t_17/title_72.mkv",
+            },
+        )
+        self.assertNotIn("played_by", record["titles"][0])
+        self.assertIsNone(record["titles"][0]["reason"])
+        self.assertIsNone(after["titles"][1].get("transcode"), "the input is unchanged")
+
+    def test_transcodes_another_job_names_need_a_full_run(self) -> None:
+        # Job 110's record names job 109's files, which ARM refused to move
+        # onto; kept, 110's own episodes would never be encoded.
+        with tempfile.TemporaryDirectory() as tmp:
+            mine = Path(tmp, "title_8.mkv")
+            mine.write_bytes(b"")
+            kept = {8: str(mine)}
+            self.assertEqual(reencode.kept_problems(kept, set()), [])
+            problems = reencode.kept_problems(kept, {str(mine)})
+            self.assertEqual(len(problems), 1)
+            self.assertIn("needs a full run", problems[0])
+            self.assertEqual(
+                reencode.kept_problems({8: f"{tmp}/gone.mkv"}, set()),
+                [f"{tmp}/gone.mkv is not there"],
+            )
+        self.assertEqual(
+            reencode.kept_problems({}, set()), ["it records no transcodes to keep"]
+        )
+
+    def test_a_new_file_meeting_one_already_there_is_found(self) -> None:
+        # Jobs 106-108 share one folder; a title of 107's numbered as one of
+        # 106's would land on it.
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, final = Path(tmp, "Downton"), Path(tmp, "Downton_17")
+            (folder / "extras").mkdir(parents=True)
+            (folder / "title_72.mkv").write_bytes(b"")
+            added = {
+                "00300.mpls": (72, str(final / "title_72.mkv")),
+                "00301.mpls": (60, str(final / "title_60.mkv")),
+            }
+            self.assertEqual(
+                reencode.clashes(added, final, folder), [folder / "title_72.mkv"]
+            )
+
+    def test_no_new_file_is_moved_as_the_film(self) -> None:
+        # Shrek the Third, a DVD movie: ARM's movie route would take the
+        # largest file in the folder for the film, and the folder holds only
+        # the new extras.
+        with tempfile.TemporaryDirectory() as tmp:
+            scratch = Path(tmp)
+            for name in ("title_6.mkv", "title_7.mkv"):
+                (scratch / name).write_bytes(b"x" * 10)
+            tracks = [
+                types.SimpleNamespace(filename="title_6.mkv"),
+                types.SimpleNamespace(filename="title_7.mkv"),
+                types.SimpleNamespace(filename=""),
+                types.SimpleNamespace(filename="title_3.mkv"),
+            ]
+            moves = []
+            job = types.SimpleNamespace(
+                tracks=types.SimpleNamespace(filter_by=lambda **_: tracks)
+            )
+            arm = types.SimpleNamespace(
+                utils=types.SimpleNamespace(
+                    move_files=lambda _base, name, _job, main: moves.append(
+                        (name, main)
+                    )
+                )
+            )
+            reencode.move_extras(arm, job, scratch)
+        self.assertEqual(moves, [("title_6.mkv", False), ("title_7.mkv", False)])
+
+    def test_only_the_eight_take_extras_alone_and_only_alone(self) -> None:
+        self.assertEqual(reencode.EXTRAS_ONLY, {105, 106, 107, 108, 109, 110, 111, 113})
+        self.assertFalse(reencode.EXTRAS_ONLY & reencode.JOBS)
+
+
+class Placement(unittest.TestCase):
+    def test_the_folder_is_named_for_the_corrected_identity(self) -> None:
+        # Job 85: ARM filed it a movie under OMDb's promo title; the run
+        # gives it job 103's identity, and its episodes belong in tv/.
+        job = types.SimpleNamespace(
+            title="Downton-Abbey-Season-4-Promo", year="2013", video_type="movie"
+        )
+
+        def prepare(_arm: object, job: object, state: dict) -> None:
+            for field, value in state["identity"].items():
+                setattr(job, field, value)
+
+        arm = types.SimpleNamespace(
+            config={"TRANSCODE_PATH": "/t", "COMPLETED_PATH": "/nonexistent-c"},
+            utils=types.SimpleNamespace(
+                convert_job_type=lambda kind: "tv" if kind == "series" else "movies",
+                fix_job_title=lambda job: f"{job.title} ({job.year})",
+            ),
+        )
+        state = {
+            "source": "/r/Downton-Abbey-Season-4-Promo",
+            "identity": {
+                "title": "Downton Abbey",
+                "year": "2010-2015",
+                "video_type": "series",
+            },
+        }
+        with mock.patch.object(reencode, "prepare", prepare):
+            scratch, final = reencode.prepare_and_place(arm, job, state, "17")
+        self.assertEqual(final, Path("/nonexistent-c/tv/Downton Abbey (2010-2015)"))
+        self.assertEqual(scratch, Path("/t/tv/Downton Abbey (2010-2015)_reencode_17"))
+        self.assertEqual(state["final"], str(final))
+        self.assertIsNone(state["extracted_to"], "a Blu-ray extracts nothing")
 
 
 class Discs(unittest.TestCase):
