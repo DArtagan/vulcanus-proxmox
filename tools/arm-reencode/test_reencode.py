@@ -747,6 +747,41 @@ class ExtrasOnly(unittest.TestCase):
         self.assertFalse(reencode.EXTRAS_ONLY & reencode.JOBS)
 
 
+class Placement(unittest.TestCase):
+    def test_the_folder_is_named_for_the_corrected_identity(self) -> None:
+        # Job 85: ARM filed it a movie under OMDb's promo title; the run
+        # gives it job 103's identity, and its episodes belong in tv/.
+        job = types.SimpleNamespace(
+            title="Downton-Abbey-Season-4-Promo", year="2013", video_type="movie"
+        )
+
+        def prepare(_arm: object, job: object, state: dict) -> None:
+            for field, value in state["identity"].items():
+                setattr(job, field, value)
+
+        arm = types.SimpleNamespace(
+            config={"TRANSCODE_PATH": "/t", "COMPLETED_PATH": "/nonexistent-c"},
+            utils=types.SimpleNamespace(
+                convert_job_type=lambda kind: "tv" if kind == "series" else "movies",
+                fix_job_title=lambda job: f"{job.title} ({job.year})",
+            ),
+        )
+        state = {
+            "source": "/r/Downton-Abbey-Season-4-Promo",
+            "identity": {
+                "title": "Downton Abbey",
+                "year": "2010-2015",
+                "video_type": "series",
+            },
+        }
+        with mock.patch.object(reencode, "prepare", prepare):
+            scratch, final = reencode.prepare_and_place(arm, job, state, "17")
+        self.assertEqual(final, Path("/nonexistent-c/tv/Downton Abbey (2010-2015)"))
+        self.assertEqual(scratch, Path("/t/tv/Downton Abbey (2010-2015)_reencode_17"))
+        self.assertEqual(state["final"], str(final))
+        self.assertIsNone(state["extracted_to"], "a Blu-ray extracts nothing")
+
+
 class Discs(unittest.TestCase):
     def test_the_twenty_one_discs(self) -> None:
         self.assertEqual(len(reencode.JOBS), 21)

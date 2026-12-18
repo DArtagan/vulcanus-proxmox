@@ -776,6 +776,27 @@ def folders(arm: SimpleNamespace, job: object, stage: str) -> tuple[Path, Path]:
     return scratch, final
 
 
+def prepare_and_place(
+    arm: SimpleNamespace, job: object, state: dict, stage: str
+) -> tuple[Path, Path]:
+    """Prepare the job, then choose its folders, and record them in `state`.
+
+    In that order: a folder's name and type come from the job's title and
+    type, which prepare() corrects. Chosen first, job 80's episodes landed in
+    a folder of its old title's spelling, and a disc ARM filed as a movie
+    would land in movies/.
+    """
+    prepare(arm, job, state)
+    scratch, final = folders(arm, job, stage)
+    extracted_to = extraction(state["source"], stage)
+    state |= {
+        "scratch": str(scratch),
+        "final": str(final),
+        "extracted_to": extracted_to and str(extracted_to),
+    }
+    return scratch, final
+
+
 def extraction(source: str, stage: str) -> Path | None:
     """Return the folder a DVD's run extracts its titles into, or None.
 
@@ -984,15 +1005,8 @@ def run(
         "saved": snapshot(arm, job, list(steps["config"])),
         **steps,
     }
-    scratch, final = folders(arm, job, stage)
     log = log_to(arm, job)
-    extracted_to = extraction(steps["source"], stage)
-    state |= {
-        "scratch": str(scratch),
-        "final": str(final),
-        "log": str(log),
-        "extracted_to": extracted_to and str(extracted_to),
-    }
+    state["log"] = str(log)
     write_state(job.job_id, state)
 
     def stop(_signal: int, _frame: object) -> None:
@@ -1003,10 +1017,11 @@ def run(
     logger = logging.getLogger(__name__)
     try:
         logger.info("Re-encoding job %s from %s", job.job_id, steps["source"])
-        prepare(arm, job, state)
+        scratch, final = prepare_and_place(arm, job, state, stage)
+        write_state(job.job_id, state)
         scratch.mkdir(parents=True)
         final.mkdir(parents=True)
-        if extracted_to:
+        if state["extracted_to"]:
             extract(arm, job, state)
         new = encode(arm, job, state)
     except BaseException as error:
