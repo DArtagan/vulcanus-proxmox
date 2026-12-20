@@ -8,11 +8,20 @@ OutputType, TInfo, TrackID, TrackInfoProcessor and utils it uses as module
 globals; the record is utils.py's, from raw-copy-code.
 """
 
+import json as _arm_json
 import pathlib as _arm_pathlib
 import struct as _arm_struct
 
 # MakeMKV's TINFO attribute for the disc's own title number, ap_iaOriginalTitleId.
 _ARM_DISC_TITLE = 24
+# MakeMKV's TINFO attribute for the number of cells a title keeps.
+_ARM_CELLS = 25
+# A title of still pictures (a gallery, a text card) holds each for as long as
+# the disc says, and its MKV holds a frame for each of its cells: 0.03 s for
+# one title's 84 cells, where a title of video runs for its cells' seconds.
+# A frame is a 25th of a second at the longest, PAL's. reelbarrow tells a
+# title of stills by the same measure, and the record's reason is its.
+_ARM_STILL_FRAME = 1 / 25
 # A clip's .clpi holds its source-packet count, a big-endian uint32, at byte 56.
 _ARM_CLPI_HEADER = 60
 _ARM_SECTOR = 2048
@@ -218,8 +227,39 @@ def _arm_titles(found: dict[int, dict[int, str]], titles: str) -> list[dict]:
         if mkv in saved:
             entry["handbrake_title"] = saved.index(mkv) + 1
             entry["extracted"] = os.path.join(titles, mkv)
+            if _arm_stills(entry["extracted"], attributes.get(_ARM_CELLS)):
+                # Nothing to transcode: HandBrake skips it as too short.
+                entry |= {"transcode": None, "reason": "stills"}
         else:
             entry["handbrake_title"] = None
             entry |= {"transcode": None, "reason": "not_extracted"}
         entries.append(entry)
     return entries
+
+
+def _arm_stills(mkv: str, cells: str | None) -> bool:
+    # Whether an MKV holds no more than a frame for each of its title's cells.
+    # Not knowing, the title is taken as video and left to HandBrake.
+    if not cells or not cells.isdigit():
+        return False
+    try:
+        probe = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "json",
+                mkv,
+            ],
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        duration = float(_arm_json.loads(probe.stdout)["format"]["duration"])
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
+        logging.warning("Not checking %s for stills: %r", mkv, error)
+        return False
+    return duration <= int(cells) * _ARM_STILL_FRAME

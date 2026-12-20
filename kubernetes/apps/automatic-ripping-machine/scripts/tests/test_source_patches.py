@@ -343,6 +343,8 @@ class FakeMakeMKV:
             (1, "04", "A2_t01.mkv", "0:07:29"),
         ]
         self.titles_saved = ["B1_t00.mkv", "A2_t01.mkv"]
+        # Each title's kept cells, as `info` lists them, by title id.
+        self.cells: dict[int, str] = {0: "6", 1: "6"}
 
     def run(self, cmd: list[str], _select: object):  # noqa: ANN201 - a generator, as ARM's is
         self.commands.append(list(cmd))
@@ -358,6 +360,8 @@ class FakeMakeMKV:
                 yield TInfo(2, 0, "PINKY AND THE BRAIN VOL 3 DISC 2", tid)
                 yield TInfo(9, 0, duration, tid)
                 yield TInfo(24, 0, disc_title, tid)
+                if tid in self.cells:
+                    yield TInfo(25, 0, self.cells[tid], tid)
                 yield TInfo(27, 0, mkv, tid)
         elif verb == "mkv":
             dest = cmd[cmd.index("all") + 1]
@@ -411,10 +415,33 @@ class UnorderedOs:
         return sorted(os.listdir(path), reverse=True)  # noqa: PTH208 - stands in for it
 
 
-def whole_disc(fake: FakeMakeMKV, utils: types.SimpleNamespace) -> dict:
+class FakeProbe:
+    """subprocess, answering ffprobe with each MKV's duration by its name."""
+
+    SubprocessError = subprocess.SubprocessError
+    CalledProcessError = subprocess.CalledProcessError
+
+    def __init__(self) -> None:
+        # A title of video unless a test says otherwise: as long as listed.
+        self.durations: dict[str, float] = {}
+        self.commands: list[list[str]] = []
+
+    def run(self, cmd: list[str], **_kwargs: object) -> types.SimpleNamespace:
+        self.commands.append(list(cmd))
+        name = Path(cmd[-1]).name
+        if name not in self.durations:
+            raise subprocess.CalledProcessError(1, cmd)
+        duration = json.dumps({"format": {"duration": f"{self.durations[name]}"}})
+        return types.SimpleNamespace(stdout=duration, returncode=0)
+
+
+def whole_disc(
+    fake: FakeMakeMKV, utils: types.SimpleNamespace, probe: FakeProbe | None = None
+) -> dict:
     """Load the appended code into a namespace standing in for makemkv.py's."""
     ns = {
         "os": UnorderedOs(),
+        "subprocess": probe or FakeProbe(),
         "logging": logging,
         "shlex": shlex,
         "collections": __import__("collections"),
@@ -484,8 +511,10 @@ class Base(unittest.TestCase):
         self.raw = Path(self.tmp.name, "Pinky-and-the-Brain_179258877540")
         self.raw.mkdir()
         self.fake = FakeMakeMKV()
+        self.probe = FakeProbe()
+        self.probe.durations = {"B1_t00.mkv": 429.0, "A2_t01.mkv": 449.0}
         self.utils = raw_copy(arm_db(self), RipperException=RipperError)
-        self.ns = whole_disc(self.fake, self.utils)
+        self.ns = whole_disc(self.fake, self.utils, self.probe)
         TrackInfoProcessor.seen = []
         logging.disable(logging.CRITICAL)
 
@@ -715,7 +744,8 @@ class Dvd(Base):
     def test_makemkvs_track_rows_come_from_the_image(self) -> None:
         self.backup_dvd()
         # ARM's processor sees every message, as it would from the drive.
-        self.assertEqual(len(TrackInfoProcessor.seen), 1 + 4 * 2 + 1)
+        # The disc, five attributes for each of two titles, and the end.
+        self.assertEqual(len(TrackInfoProcessor.seen), 1 + 5 * 2 + 1)
         self.assertEqual(TrackInfoProcessor.seen[-1], "added")
         self.assertIn("--minlength=420", self.fake.commands[1])
 
@@ -836,6 +866,46 @@ class Dvd(Base):
             ["A2_t01.mkv", "B1_t00.mkv"],
             "the rip's titles/ is left as it was",
         )
+
+    def test_a_title_of_stills_is_recorded_as_needing_no_transcode(self) -> None:
+        # Duel's disc title 6: 22 cells of a stills gallery, of which MakeMKV
+        # keeps 21, and an MKV of 21 frames, 0.7 s.
+        self.fake.cells[1] = "21"
+        self.probe.durations["A2_t01.mkv"] = 0.7
+        titles = self.backup_dvd()
+        _, stills = self.record()["titles"]
+        self.assertEqual(
+            stills,
+            {
+                "disc_title": 4,
+                "handbrake_title": 1,
+                "extracted": f"{titles}/A2_t01.mkv",
+                "transcode": None,
+                "reason": "stills",
+            },
+        )
+
+    def test_a_frame_a_cell_is_stills_and_more_is_video(self) -> None:
+        # 21 cells hold 0.84 s of stills at PAL's 25 frames a second.
+        self.fake.cells[1] = "21"
+        self.probe.durations["A2_t01.mkv"] = 0.85
+        self.backup_dvd()
+        _, title = self.record()["titles"]
+        self.assertNotIn("reason", title)
+
+    def test_a_title_whose_mkv_cannot_be_read_is_taken_as_video(self) -> None:
+        del self.probe.durations["A2_t01.mkv"]
+        self.backup_dvd()
+        _, title = self.record()["titles"]
+        self.assertNotIn("reason", title)
+
+    def test_a_title_listed_without_its_cells_is_taken_as_video(self) -> None:
+        del self.fake.cells[1]
+        self.probe.durations["A2_t01.mkv"] = 0.03
+        self.backup_dvd()
+        _, title = self.record()["titles"]
+        self.assertNotIn("reason", title)
+        self.assertEqual(len(self.probe.commands), 1, "only the title with cells")
 
     def test_the_record_has_no_titles_until_they_are_extracted(self) -> None:
         self.fake.backup = lambda dest: write_iso(
