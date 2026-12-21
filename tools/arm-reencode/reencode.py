@@ -90,7 +90,12 @@ FAILED_TRANSCODE = frozenset({113})
 # Jobs transcoded under the current preset at the seven-minute MINLENGTH,
 # given only the titles of a minute or more they lack (`--extras`): a full
 # run would encode their films and episodes again for a few short titles.
-EXTRAS_ONLY = frozenset({105, 106, 107, 108, 109, 110, 111, 113})
+# Blu-rays only: a DVD's fresh extraction renumbers its titles, so its new
+# extras would take the names of the transcodes it keeps.
+EXTRAS_ONLY = frozenset({106, 107, 108, 109, 110, 111, 113})
+# Jobs outside the 21 redone in full: job 105, Shrek the Third, a DVD of the
+# same vintage as EXTRAS_ONLY, whose full run costs under two hours.
+REDONE_IN_FULL = frozenset({105})
 
 # Downton Abbey's series discs take the identity job 103 was given by hand,
 # the most ARM's UI can set: seven ran as a movie under OMDb's
@@ -631,7 +636,7 @@ def blockers(
         problems.append(f"job {job.job_id} is not one to give its extras alone")
     elif not extras and job.job_id in EXTRAS_ONLY - FAILED_TRANSCODE:
         problems.append(f"job {job.job_id} is given its extras alone: --extras")
-    elif not extras and job.job_id not in JOBS | FAILED_TRANSCODE:
+    elif not extras and job.job_id not in JOBS | FAILED_TRANSCODE | REDONE_IN_FULL:
         problems.append(f"job {job.job_id} is not one of the discs to re-encode")
     state = read_state(job.job_id)
     if state is not None and state.get("phase") not in ("finished", "restored"):

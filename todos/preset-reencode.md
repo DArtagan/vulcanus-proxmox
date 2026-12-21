@@ -188,7 +188,15 @@ warning, and job 92's others are trailers for other Warner DVDs; job 88's is
 a 102-second extra with stereo audio. Job 88's main feature is still the
 same cut, disc title 1. Job 87 followed on 2026-12-17: 10 titles against 3,
 the documentary still kept whole and its parts skipped, seven short extras
-added. That is every DVD. Job 80 started on 2026-12-17.
+added. That is every DVD.
+
+The Downton series discs, from 2026-12-17, each passing `--check`: job 80
+(S1 D1) four episodes, its 207-minute play-all skipped as planned; job 83
+(S1 D2) and job 84 (S2 D1) the same titles as before, five and three. Job 83
+was the first with its folder chosen after its corrected identity, `tv/Downton
+Abbey (2010-2015)_<stage>`; job 80's, chosen before, keeps the old spelling,
+`Downton-Abbey`. Job 85 (S2 D2), the first of the seven ARM filed as a movie,
+started 2026-12-21, its folder in `tv/`.
 
 **Jobs 105 on, surveyed 2026-12-17.** Every job from 105 ran under the current
 preset; jobs 114 on ran at the one-minute `MINLENGTH`, and each failed one
@@ -203,10 +211,15 @@ filed, for review. Jobs 1–75 are left out: Will, 2026-12-17, *"For jobs
 1-75, we are just planning on re-ripping - so that we'll get the image files
 this time."*
 
-The eight take their extras alone, `--extras`: Will, 2026-12-17, *"Let's
-build the extras only mode."* A full run would encode their films and
-episodes again, a Downton S5 disc about seven hours, for a few titles of 60–92
-seconds. The mode refuses a job whose transcodes another job's record also
+The seven Blu-rays among them take their extras alone, `--extras`: Will,
+2026-12-17, *"Let's build the extras only mode."* A full run would encode
+their films and episodes again, a Downton S5 disc about seven hours, for a few
+titles of 60–92 seconds. Job 105, a DVD, is redone in full instead: its fresh
+extraction renumbers its titles, so its new extras would take the names of
+the transcodes it keeps, and a full run costs under two hours. Will,
+2026-12-21, on the order, ahead of the Downton discs and before filing
+reaches them: *"Let job 85 finish, then run job 113 (extras), then 105
+(full)"*. The mode refuses a job whose transcodes another job's record also
 names, which stops two: jobs 109 and 110, the first two *Cowboy Bebop* discs,
 record the same nine files, as ARM refused job 110's moves onto job 109's
 files of the same names. Which disc those nine are, and whether job 110 needs
