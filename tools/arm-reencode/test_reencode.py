@@ -742,9 +742,13 @@ class ExtrasOnly(unittest.TestCase):
             reencode.move_extras(arm, job, scratch)
         self.assertEqual(moves, [("title_6.mkv", False), ("title_7.mkv", False)])
 
-    def test_only_the_eight_take_extras_alone_and_only_alone(self) -> None:
-        self.assertEqual(reencode.EXTRAS_ONLY, {105, 106, 107, 108, 109, 110, 111, 113})
+    def test_only_the_seven_blurays_take_extras_alone_and_only_alone(self) -> None:
+        self.assertEqual(reencode.EXTRAS_ONLY, {106, 107, 108, 109, 110, 111, 113})
         self.assertFalse(reencode.EXTRAS_ONLY & reencode.JOBS)
+        # Shrek the Third, a DVD: redone in full, never by its extras alone.
+        self.assertNotIn(105, reencode.EXTRAS_ONLY)
+        self.assertIn(105, reencode.REDONE_IN_FULL)
+        self.assertFalse(reencode.REDONE_IN_FULL & reencode.EXTRAS_ONLY)
 
 
 class Placement(unittest.TestCase):
