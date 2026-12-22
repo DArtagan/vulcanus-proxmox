@@ -11,11 +11,11 @@ One job at a time, while ARM is idle, from a checkout with kubectl:
     python3 tools/arm-reencode/reencode.py <job> --restore  # undoes a killed run
 
 `--extras` with --run, or with no mode to see the plan, encodes only the titles
-a job in EXTRAS_ONLY lacks, beside the transcodes it keeps: ARM's own choice of
-titles runs as it would, and those it would encode that the job already has a
-transcode of are skipped. `--check` then checks the new titles and that the
-kept ones are still recorded, and `--finish` moves the new ones into the job's
-own folder, all of them or none, deleting nothing.
+the rip's MINLENGTH passed over, of a job in EXTRAS_ONLY, beside the transcodes
+it keeps: ARM's own choice of titles runs as it would, and every title the rip
+considered is skipped, whatever ARM chooses for it today. `--check` then checks
+the new titles and that the kept ones are still recorded, and `--finish` moves
+the new ones into the job's own folder, all of them or none, deleting nothing.
 
 `--encopts` with --run, or with no mode to see the plan, replaces the
 preset's SVT-AV1 options for that run alone, given whole as the preset's
@@ -686,6 +686,11 @@ def plan(
         if column in arm.config
         and str(getattr(job.config, column)) != str(arm.config[column])
     }
+    # An extras-only run encodes what the rip's MINLENGTH passed over, which
+    # is nothing where it was today's; the snapshot saves the rip's because
+    # this config sets it.
+    if extras and "MINLENGTH" not in config:
+        problems.append("it was ripped at today's MINLENGTH, so lacks no short titles")
     if encopts:
         column = "HB_ARGS_DVD" if job.disctype == "dvd" else "HB_ARGS_BD"
         base = config.get(column, getattr(job.config, column))
@@ -877,27 +882,37 @@ def kept_problems(kept: dict[int, str], elsewhere: set[str]) -> list[str]:
     return problems
 
 
-def already_transcoded(record: Record | None, done: set[str]) -> dict[int, str]:
-    """Return the titles the job holds a transcode of, as skips ARM reads.
+def shorter_than(lengths: dict[int, int], minimum: int) -> set[int]:
+    """Return the titles, by HandBrake's number, shorter than `minimum` seconds.
 
-    By HandBrake's number in the record as the run's scan wrote it, matched to
-    the transcodes kept by the disc's own name for each title.
+    As ARM's own test is: a rip at `minimum` passed over every title with
+    `length < minimum`, and considered the rest.
     """
-    return {
-        title["handbrake_title"]: "is transcoded already"
-        for title in (record or {}).get("titles") or []
-        if title.get("handbrake_title") and disc_key(title) in done
-    }
+    return {number for number, length in lengths.items() if length < minimum}
 
 
-def keep_transcodes(record: Record, kept: dict[str, str]) -> Record:
-    """Return the record with the transcodes kept named again on their titles."""
-    record = json.loads(json.dumps(record))
-    for title in record.get("titles") or []:
-        path = kept.get(disc_key(title))
-        if path:
-            title |= {"transcode": path, "reason": None}
-            title.pop("played_by", None)
+def merge_record(saved: Record, today: Record, short: set[int]) -> Record:
+    """Return the rip's record, with today's entries for the titles in `short`.
+
+    A title the rip's MINLENGTH let it consider stays as the rip chose it, its
+    transcode or its reason. Today's choice can differ: on job 113 TheDiscDB
+    names the film with its credits, title 117, where the rip kept title 1.
+    The shuffles' orders are the rip's, as they chose among its titles.
+    """
+    record = json.loads(json.dumps(today))
+    titles = json.loads(json.dumps(saved.get("titles") or []))
+    by_key = {disc_key(title): title for title in titles}
+    for title in today.get("titles") or []:
+        if title.get("handbrake_title") not in short:
+            continue
+        entry = by_key.get(disc_key(title))
+        if entry is None:
+            titles.append(json.loads(json.dumps(title)))
+        else:
+            entry.clear()
+            entry.update(json.loads(json.dumps(title)))
+    record["titles"] = titles
+    record["orders"] = saved.get("orders") or []
     return record
 
 
@@ -916,18 +931,28 @@ def move_extras(arm: SimpleNamespace, job: object, scratch: Path) -> None:
 Choice = Callable[[str, object], dict[int, str]]
 
 
-def skipping_transcoded(
-    duplicate_titles: Choice, arm: SimpleNamespace, done: set[str]
-) -> Choice:
-    """Wrap ARM's choice of titles to skip those already transcoded too.
+def track_lengths(job: object) -> dict[int, int]:
+    """Return each HandBrake title's length in seconds, as ARM's scan read it."""
+    return {
+        int(track.track_number): int(track.length)
+        for track in job.tracks.filter_by(source="HandBrake")
+    }
 
-    ARM's choice runs first, unchanged, so the main feature, the record's
-    comparison and the notification are what a full run would give.
+
+def extras_only(duplicate_titles: Choice, rip_minlength: int) -> Choice:
+    """Wrap ARM's choice of titles to encode only those its rip passed over.
+
+    ARM's choice runs first, unchanged, so the short titles it keeps are those
+    a full run would keep. Every title the rip's MINLENGTH let it consider is
+    then skipped: the rip encoded or skipped it already.
     """
 
     def choose(srcpath: str, job: object) -> dict[int, str]:
         skip = duplicate_titles(srcpath, job)
-        return {**already_transcoded(record_of(arm, job), done), **skip}
+        lengths = track_lengths(job)
+        considered = set(lengths) - shorter_than(lengths, rip_minlength)
+        reason = f"is {rip_minlength} seconds or more, so the rip chose for it"
+        return {**dict.fromkeys(considered - set(skip), reason), **skip}
 
     return choose
 
@@ -937,23 +962,20 @@ def encode(arm: SimpleNamespace, job: object, state: dict) -> dict[int, str]:
     scratch, final = Path(state["scratch"]), Path(state["final"])
     arm.utils.database_updater({"path": str(final)}, job)
     srcpath = state.get("extracted_to") or state["source"]
-    kept = {}
+    rip_minlength = int(state["saved"]["config"].get("MINLENGTH") or 0)
     if state.get("extras"):
-        kept = {
-            key: path
-            for key, (_, path) in transcodes_by_disc(state["saved"]["record"]).items()
-        }
         # handbrake_all looks the function up in its module as it runs.
-        arm.handbrake._arm_duplicate_titles = skipping_transcoded(  # noqa: SLF001
+        arm.handbrake._arm_duplicate_titles = extras_only(  # noqa: SLF001
             arm.handbrake._arm_duplicate_titles,  # noqa: SLF001
-            arm,
-            set(kept),
+            rip_minlength,
         )
     arm.handbrake.handbrake_all(srcpath, str(scratch), state["log"], job)
     arm.db.session.commit()
-    if kept:
+    if state.get("extras"):
         move_extras(arm, job, scratch)
-        replace_record(arm, job, keep_transcodes(record_of(arm, job), kept))
+        short = shorter_than(track_lengths(job), rip_minlength)
+        merged = merge_record(state["saved"]["record"], record_of(arm, job), short)
+        replace_record(arm, job, merged)
     else:
         arm.arm_ripper.move_files_post(str(scratch), job)
     left = [p.name for p in scratch.iterdir()]
