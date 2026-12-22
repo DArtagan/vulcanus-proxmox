@@ -585,100 +585,149 @@ class Extract(unittest.TestCase):
 
 
 class ExtrasOnly(unittest.TestCase):
-    """--extras: the titles a job lacks, beside the transcodes it keeps."""
+    """--extras: the titles the rip's MINLENGTH passed over, beside the rest."""
 
-    # Shaped after job 106, Downton S5 D1: three episodes transcoded at the
-    # seven-minute MINLENGTH, a short title left out, and the play-all skipped.
+    # Job 113, Into the Spider-Verse, ripped at seven minutes. The rip kept the
+    # film as title 1 and two featurettes; today TheDiscDB names the film with
+    # its credits, title 117, and labels one short title, 114, of four.
+    LENGTHS: ClassVar[dict[int, int]] = {
+        1: 6325,
+        5: 90,
+        112: 100,
+        113: 110,
+        114: 241,
+        115: 684,
+        116: 684,
+        117: 7010,
+        118: 7010,
+    }
+    TODAY: ClassVar[dict[int, str]] = {
+        1: "is played whole by title 117",
+        5: "is short, and TheDiscDB labels it as nothing to keep",
+        112: "is short, and TheDiscDB labels it as nothing to keep",
+        113: "is short, and TheDiscDB labels it as nothing to keep",
+        115: "is played whole by title 117",
+        118: "plays titles 1, 116 in turn",
+    }
     SAVED: ClassVar[dict] = {
         "titles": [
             {
-                "handbrake_title": 133,
-                "playlist": "00800.mpls",
-                "transcode": "/c/t/title_133.mkv",
+                "handbrake_title": 1,
+                "playlist": "00001.mpls",
+                "transcode": "/c/s/title_1.mkv",
+                "reason": None,
             },
             {
-                "handbrake_title": 149,
-                "playlist": "00801.mpls",
-                "transcode": "/c/t/title_149.mkv",
+                "handbrake_title": 115,
+                "playlist": "00247.mpls",
+                "transcode": "/c/s/extras/title_115.mkv",
+                "reason": None,
             },
             {
-                "handbrake_title": 2,
-                "playlist": "00002.mpls",
+                "handbrake_title": 116,
+                "playlist": "00248.mpls",
+                "transcode": "/c/s/extras/title_116.mkv",
+                "reason": None,
+            },
+            {
+                "handbrake_title": 117,
+                "playlist": "00249.mpls",
                 "transcode": None,
                 "reason": "played_by_kept_titles",
+                "played_by": {"playlist": "00001.mpls"},
             },
-        ]
-    }
-    # The same disc as the run's scan numbers it, the short title among them.
-    SCANNED: ClassVar[dict] = {
-        "titles": [
-            {"handbrake_title": 133, "playlist": "00800.mpls"},
-            {"handbrake_title": 149, "playlist": "00801.mpls"},
-            {
-                "handbrake_title": 2,
-                "playlist": "00002.mpls",
-                "transcode": None,
-                "reason": "played_by_kept_titles",
-            },
-            {"handbrake_title": 72, "playlist": "00300.mpls"},
-        ]
+        ],
+        "titles_compared": True,
+        "orders": [{"playlist": "00001.mpls", "mismatch": 0.1}],
     }
 
-    def kept(self) -> dict[str, str]:
-        return {
-            key: path
-            for key, (_, path) in reencode.transcodes_by_disc(self.SAVED).items()
+    def job(self) -> types.SimpleNamespace:
+        tracks = [
+            types.SimpleNamespace(track_number=str(n), length=length)
+            for n, length in self.LENGTHS.items()
+        ]
+        return types.SimpleNamespace(
+            tracks=types.SimpleNamespace(filter_by=lambda **_: tracks)
+        )
+
+    def test_only_titles_the_rip_passed_over_are_encoded(self) -> None:
+        def duplicate_titles(_srcpath: str, _job: object) -> dict[int, str]:
+            return dict(self.TODAY)
+
+        skip = reencode.extras_only(duplicate_titles, 420)("/r/s", self.job())
+        encoded = set(self.LENGTHS) - set(skip)
+        self.assertEqual(encoded, {114}, "not today's film, title 117")
+        self.assertEqual(skip[1], self.TODAY[1], "ARM's own reasons stand")
+        self.assertIn("the rip chose for it", skip[117])
+
+    def test_a_title_at_the_rips_minlength_was_the_rips_to_choose(self) -> None:
+        # ARM passes over a title only when its length is below MINLENGTH.
+        self.assertEqual(reencode.shorter_than({1: 419, 2: 420, 3: 421}, 420), {1})
+
+    def test_the_rips_choices_stand_and_todays_short_titles_join_them(self) -> None:
+        today = {
+            "titles": [
+                {
+                    "handbrake_title": 1,
+                    "playlist": "00001.mpls",
+                    "transcode": None,
+                    "reason": "played_by_kept_titles",
+                    "played_by": {"playlist": "00249.mpls"},
+                },
+                {
+                    "handbrake_title": 5,
+                    "playlist": "00005.mpls",
+                    "transcode": None,
+                    "reason": "short_and_unlabelled",
+                },
+                {
+                    "handbrake_title": 114,
+                    "playlist": "00246.mpls",
+                    "transcode": "/c/s_17/extras/title_114.mkv",
+                    "reason": None,
+                },
+                {
+                    "handbrake_title": 115,
+                    "playlist": "00247.mpls",
+                    "transcode": None,
+                    "reason": "played_by_kept_titles",
+                },
+                {
+                    "handbrake_title": 116,
+                    "playlist": "00248.mpls",
+                    "transcode": None,
+                    "reason": None,
+                },
+                {
+                    "handbrake_title": 117,
+                    "playlist": "00249.mpls",
+                    "transcode": None,
+                    "reason": None,
+                },
+            ],
+            "titles_compared": True,
+            "orders": [],
+            "thediscdb_content_hash": "28C5",
         }
-
-    def test_titles_already_transcoded_are_skipped_by_the_discs_name(self) -> None:
-        self.assertEqual(
-            reencode.already_transcoded(self.SCANNED, set(self.kept())),
-            {133: "is transcoded already", 149: "is transcoded already"},
-        )
-
-    def test_arms_choice_runs_and_its_skips_stand(self) -> None:
-        calls = []
-
-        def duplicate_titles(srcpath: str, _job: object) -> dict[int, str]:
-            calls.append(srcpath)
-            return {2: "plays titles 133, 149 in turn"}
-
-        arm = types.SimpleNamespace(
-            utils=types.SimpleNamespace(_arm_raw_copy=lambda _job: self.SCANNED)
-        )
-        choose = reencode.skipping_transcoded(duplicate_titles, arm, set(self.kept()))
-        skip = choose("/r/Downton Abbey", object())
-        self.assertEqual(calls, ["/r/Downton Abbey"])
-        self.assertEqual(
-            skip,
-            {
-                133: "is transcoded already",
-                149: "is transcoded already",
-                2: "plays titles 133, 149 in turn",
-            },
-        )
-        self.assertNotIn(72, skip, "the short title is the one encoded")
-
-    def test_the_kept_transcodes_stay_recorded(self) -> None:
-        after = dict(self.SCANNED, titles=[dict(t) for t in self.SCANNED["titles"]])
-        after["titles"][0] |= {
-            "transcode": None,
-            "reason": "played_by_kept_titles",
-            "played_by": {"playlist": "x"},
-        }
-        after["titles"][3]["transcode"] = "/c/t_17/title_72.mkv"
-        record = reencode.keep_transcodes(after, self.kept())
+        short = reencode.shorter_than(self.LENGTHS, 420)
+        record = reencode.merge_record(self.SAVED, today, short)
         self.assertEqual(
             reencode.transcodes(record),
             {
-                133: "/c/t/title_133.mkv",
-                149: "/c/t/title_149.mkv",
-                72: "/c/t_17/title_72.mkv",
+                1: "/c/s/title_1.mkv",
+                115: "/c/s/extras/title_115.mkv",
+                116: "/c/s/extras/title_116.mkv",
+                114: "/c/s_17/extras/title_114.mkv",
             },
         )
-        self.assertNotIn("played_by", record["titles"][0])
-        self.assertIsNone(record["titles"][0]["reason"])
-        self.assertIsNone(after["titles"][1].get("transcode"), "the input is unchanged")
+        by = {t["handbrake_title"]: t for t in record["titles"]}
+        self.assertEqual(by[117]["played_by"], {"playlist": "00001.mpls"}, "the rip's")
+        self.assertEqual(by[5]["reason"], "short_and_unlabelled")
+        self.assertEqual(record["orders"], self.SAVED["orders"])
+        self.assertEqual(record["thediscdb_content_hash"], "28C5")
+        self.assertIsNone(
+            self.SAVED["titles"][3]["transcode"], "the input is unchanged"
+        )
 
     def test_transcodes_another_job_names_need_a_full_run(self) -> None:
         # Job 110's record names job 109's files, which ARM refused to move
