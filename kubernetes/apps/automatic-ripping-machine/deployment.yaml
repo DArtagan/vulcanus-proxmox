@@ -130,7 +130,7 @@ spec:
         # image policy as reelbarrow's service, so exporter and reader move
         # together.
         - name: manifest-exporter
-          image: ghcr.io/dartagan/reelbarrow:0.12.0 # {"$imagepolicy": "apps:reelbarrow"}
+          image: ghcr.io/dartagan/reelbarrow:0.13.0 # {"$imagepolicy": "apps:reelbarrow"}
           # The image's CMD is `reelbarrow file` and it has no ENTRYPOINT, so
           # args alone would replace the whole command.
           command: [reelbarrow]
