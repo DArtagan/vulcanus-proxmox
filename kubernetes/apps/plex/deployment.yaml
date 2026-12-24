@@ -40,6 +40,10 @@ spec:
               name: audio
               subPath: music
               readOnly: true
+            - mountPath: /data/christmas
+              name: audio
+              subPath: christmas
+              readOnly: true
             - mountPath: /data/shows
               name: video
               subPath: shows
