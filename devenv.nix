@@ -107,7 +107,7 @@
         runAsGroup: 1000
       containers:
         - name: beets
-          image: linuxserver/beets:2.13.1
+          image: linuxserver/beets:2.14.0
           # Not the CronJob's `beet import` command: this pod exists to be
           # exec'd into. (`kubectl create job --from=cronjob/beets-import`
           # would start a full quiet import the moment it scheduled.)
