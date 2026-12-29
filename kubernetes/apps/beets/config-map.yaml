@@ -134,14 +134,15 @@ data:
     # `clutter` and `ignore` do different jobs and are deliberately not the
     # same list.
     #
-    # clutter: files that do not stop a *source* directory from counting as
-    # empty, so it can be removed after a move. Inert while imports are copies,
-    # since sources are never removed — it only matters if `move` returns.
-    # cover.jpg belongs here and must NOT be in `ignore`: a leftover cover
-    # should not block cleanup, but beets does need to see album art at import.
-    # The first four entries replaced beets' own defaults rather than extending
-    # them, so Thumbs.DB and .DS_Store are restored here.
-    clutter: ["*.cue", "*.log", "*.m3u", "cover.jpg",
+    # clutter: files that do not stop a directory from counting as empty, so
+    # beets deletes them with it when pruning. That happens on every move, not
+    # only on import: `beet move` prunes each vacated album directory after its
+    # last track leaves and before it moves the album art.
+    #
+    # cover.jpg must NOT be listed. It is the album art beets tracks, and as
+    # clutter it is deleted with the directory it was about to be moved out of.
+    # Thumbs.db and .DS_Store are beets' own defaults, which this list replaces.
+    clutter: ["*.cue", "*.log", "*.m3u",
               "desktop.ini", "Icon.ico", "Thumbs.db", ".DS_Store"]
     # ignore: files beets skips when scanning the import directory. Also drives
     # the beets-flask inbox listing, whose gui.inbox.ignore falls back to this

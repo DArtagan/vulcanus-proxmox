@@ -373,6 +373,13 @@ directories on the way, but only the one an item just left: a directory emptied
 by some earlier rename is not on that path and survives. Sweep with
 `find /audio/audiobooks -mindepth 1 -type d -empty` afterwards.
 
+Album art moves last, after every track, so the prune after the last track sees
+a directory holding only the cover. Anything matching `clutter` does not count
+against emptiness, and is deleted with the directory. That is why `cover.jpg`
+is not in `clutter`: listed there, every `beet move` deletes the art it was
+about to move, then logs `removing reference to missing album art file` and
+clears `artpath`.
+
 An album whose library paths do not match what is on disk is skipped silently —
 `beet move` finds no file to move and says nothing. Check for those before
 concluding a re-file worked:
@@ -380,6 +387,15 @@ concluding a re-file worked:
 ```sh
 beet ls -f '$path' 'genres:audiobook' | while read -r p; do
   [ -e "$p" ] || echo "MISSING: $p"
+done
+```
+
+The art can be checked the same way. An album with no tracked art prints an
+empty line, which is harmless; a path that does not exist is not:
+
+```sh
+beet ls -a -f '$artpath' 'genres:audiobook' | while read -r p; do
+  [ -z "$p" ] || [ -e "$p" ] || echo "MISSING ART: $p"
 done
 ```
 
