@@ -1,0 +1,43 @@
+# pier's agents' SSH keys, one per host they run on (dotfiles' modules/pi/pier-secrets.nix),
+# in root's authorized_keys on vulcanus and its Ansible-managed guests. The NixOS guests
+# (LXC 108, 109) get the same keys from nixos/pier-agents.nix.
+#
+# `restrict` everywhere: commands only, no agent, X11 or pty. `from=` is the address each
+# target sees the key's host connect from:
+# - vulcanus sees each host by its own tailnet address, so its lines differ per host;
+# - the guests see both hosts as vulcanus (192.168.0.111), through its subnet route or as
+#   the jump host, so `from=` there stops a copy used from elsewhere, not one host's from
+#   the other's.
+# vulcanus also allows forwarding, to the two guests reached through it (`-J`, as
+# hosts.yaml reaches pbs_primary) and to nothing else on the LAN.
+#
+#   ansible-playbook ansible/pier-agents.yaml
+- name: "pier's agents' keys on vulcanus"
+  hosts: proxmox
+  tasks:
+    - name: "authorize each host's agents' key, from that host, forwarding to the jump targets only"
+      ansible.posix.authorized_key:
+        user: root
+        key: "{{ item.key }}"
+        key_options: 'restrict,port-forwarding,permitopen="192.168.0.103:22",permitopen="192.168.0.107:22",from="{{ item.from }}"'
+      loop:
+        - key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBxeT/aha1T6rC/bDeO5YBwRl76noxR8lMfwNbt+kCf0 pier-agents@thenixbeast
+          from: 100.64.0.2,fd7a:115c:a1e0::2
+        - key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBJLrwKoebM8lGawpzYdIx9yvKFvAI5E9KdW6PEYzoG pier-agents@steamdeck
+          from: 100.64.0.3,fd7a:115c:a1e0::3
+      loop_control:
+        label: "{{ item.key.split(' ')[2] }}"
+
+- name: "pier's agents' keys on vulcanus's guests"
+  hosts: wireguard:fileserver:pbs_primary
+  tasks:
+    - name: "authorize each host's agents' key, from vulcanus only"
+      ansible.posix.authorized_key:
+        user: root
+        key: "{{ item }}"
+        key_options: 'restrict,from="192.168.0.111"'
+      loop:
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBxeT/aha1T6rC/bDeO5YBwRl76noxR8lMfwNbt+kCf0 pier-agents@thenixbeast
+        - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBJLrwKoebM8lGawpzYdIx9yvKFvAI5E9KdW6PEYzoG pier-agents@steamdeck
+      loop_control:
+        label: "{{ item.split(' ')[2] }}"

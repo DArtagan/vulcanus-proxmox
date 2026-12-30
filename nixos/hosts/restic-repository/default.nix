@@ -40,10 +40,12 @@ in
   # Like vulcanus, not UTC like the cluster. See docs/nixos.md.
   time.timeZone = "America/Denver";
 
-  # The same key `terraform/main.tf` hands every other container and VM.
+  # The same key `terraform/main.tf` hands every other container and VM, and pier's
+  # agents' (`nixos/pier-agents.nix`).
   users.users.root.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIyPkfTI0io9dZsJstcf29tddyrsHr9bnM8UXKtaVJwm"
-  ];
+  ]
+  ++ import ../../pier-agents.nix;
 
   services.openssh = {
     enable = true;
