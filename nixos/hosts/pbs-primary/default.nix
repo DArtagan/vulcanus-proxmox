@@ -13,6 +13,10 @@ in
 
   networking.hostName = "pbs-primary";
 
+  # pier's agents' keys, here and not in modules/pbs.nix, which pbs-offsite on mini-nas
+  # shares: they're from vulcanus's LAN only. Beside the module's own key, by list merge.
+  users.users.root.openssh.authorizedKeys.keys = import ../../pier-agents.nix;
+
   forge.pbs = {
     datastore = "primary";
     pruneSchedule = "13:00";
