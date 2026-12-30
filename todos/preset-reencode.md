@@ -196,7 +196,13 @@ The Downton series discs, from 2026-12-17, each passing `--check`: job 80
 was the first with its folder chosen after its corrected identity, `tv/Downton
 Abbey (2010-2015)_<stage>`; job 80's, chosen before, keeps the old spelling,
 `Downton-Abbey`. Job 85 (S2 D2), the first of the seven ARM filed as a movie,
-started 2026-12-21, its folder in `tv/`.
+finished 2026-12-22: its four episodes in `tv/` replace the one 221-minute
+play-all in `movies/`, their lengths summing to its within a second.
+
+Job 105, *Shrek the Third*, redone in full 2026-12-22: 20 titles against 5,
+the film and 15 short extras, of the 18 its ISO held at a minute. One old
+extra, disc title 25, is now skipped as played by a kept whole, disc title
+28, which plays it and two short titles in turn.
 
 **Jobs 105 on, surveyed 2026-12-17.** Every job from 105 ran under the current
 preset; jobs 114 on ran at the one-minute `MINLENGTH`, and each failed one
@@ -219,7 +225,18 @@ extraction renumbers its titles, so its new extras would take the names of
 the transcodes it keeps, and a full run costs under two hours. Will,
 2026-12-21, on the order, ahead of the Downton discs and before filing
 reaches them: *"Let job 85 finish, then run job 113 (extras), then 105
-(full)"*. The mode refuses a job whose transcodes another job's record also
+(full)"*.
+
+The mode encodes only the titles its rip's `MINLENGTH` passed over, and
+keeps every choice the rip made among the rest. Its first form instead
+skipped the titles the job already held a transcode of, which assumes ARM
+keeps today what it kept then. On job 113 it doesn't: TheDiscDB names the
+film with its end credits, title 117, where the rip kept title 1, and that
+form would have encoded the 4K film again, into `extras/`. It was stopped at
+its first title, 2026-12-22, and undone. Will: *"Please change --extras"*.
+Today's choice applies to the short titles alone.
+
+The mode refuses a job whose transcodes another job's record also
 names, which stops two: jobs 109 and 110, the first two *Cowboy Bebop* discs,
 record the same nine files, as ARM refused job 110's moves onto job 109's
 files of the same names. Which disc those nine are, and whether job 110 needs
